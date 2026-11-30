@@ -219,21 +219,26 @@ export async function broadcastTapPayment(
     return {txHash: null, error: result.error || 'Transaction could not be broadcast.'};
   }
 
+  const broadcastTxHash = result.txHash;
   if (getPaymentStreamUrl() && typeof getWalletAddress === 'function') {
-    const senderAddr = await getWalletAddress().catch(() => null);
-    if (senderAddr) {
-      notifyOptimisticPayment({
-        txHash: result.txHash,
-        from: senderAddr,
-        to: receiverAddress,
-        tokenSymbol: 'MON',
-        amountWei,
-        sessionIdHash,
-      }).catch(() => {});
-    }
+    getWalletAddress()
+      .then(senderAddr => {
+        if (!senderAddr) {
+          return;
+        }
+        return notifyOptimisticPayment({
+          txHash: broadcastTxHash,
+          from: senderAddr,
+          to: receiverAddress,
+          tokenSymbol: 'MON',
+          amountWei,
+          sessionIdHash,
+        });
+      })
+      .catch(() => {});
   }
 
-  return {txHash: result.txHash};
+  return {txHash: broadcastTxHash};
 }
 
 export function createReceiverBroadcastLease() {

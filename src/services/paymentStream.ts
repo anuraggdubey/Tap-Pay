@@ -140,7 +140,11 @@ export function parsePaymentStreamHint(
   if (parsed.chainId !== MONAD_CONFIG.chainId) {
     return null;
   }
-  if (typeof parsed.to !== 'string' || parsed.to.toLowerCase() !== params.address.toLowerCase()) {
+  if (
+    typeof parsed.to !== 'string' ||
+    !ethers.isAddress(parsed.to) ||
+    parsed.to.toLowerCase() !== params.address.toLowerCase()
+  ) {
     return null;
   }
   if (typeof parsed.from !== 'string' || !ethers.isAddress(parsed.from)) {
@@ -411,7 +415,12 @@ export function subscribeToPaymentStream(
       if (closed || activeSocket !== sock) {
         return;
       }
-      const hint = parsePaymentStreamHint(event?.data, params);
+      let hint: PaymentStreamHint | null = null;
+      try {
+        hint = parsePaymentStreamHint(event?.data, params);
+      } catch {
+        return;
+      }
       if (!hint) {
         return;
       }

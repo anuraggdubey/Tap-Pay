@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -44,14 +44,16 @@ pub struct PermitRelayRequest {
 pub struct PermitRelayReceipt {
     pub status: &'static str,
     pub relayer_shard: String,
-    pub assigned_nonce: u64,
+    /// Monotonic local queue sequence number on `relayer_shard` (the actual on-chain EVM nonce
+    /// is reconciled against `eth_getTransactionCount(..., "pending")` right before broadcast).
+    pub queue_sequence: u64,
     pub session_id_hash: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct QueuedPermitRelay {
     pub relayer_shard: String,
-    pub assigned_nonce: u64,
+    pub queue_sequence: u64,
     pub attempts: u8,
     pub request: PermitRelayRequest,
 }
@@ -164,7 +166,6 @@ struct RelayerShard {
 pub struct RelayerPool {
     chain_id: u64,
     shards: Vec<RelayerShard>,
-    rr_cursor: AtomicUsize,
     seen_sessions: DashMap<String, Instant>,
     metrics: Arc<GatewayMetrics>,
 }
@@ -187,7 +188,6 @@ impl RelayerPool {
         Self {
             chain_id,
             shards,
-            rr_cursor: AtomicUsize::new(0),
             seen_sessions: DashMap::new(),
             metrics,
         }
@@ -352,6 +352,23 @@ impl RelayerPool {
             return Err("No relayer shards configured (set RELAYER_SHARD_ADDRESSES)".to_string());
         }
 
+        // MultiTokenLedger.payERC20WithPermit binds `msg.sender` as the permit owner/payer.
+        // Fail fast at enqueue if `from` does not match a configured relayer shard instead of
+        // returning HTTP 202 and dropping the request later in the worker.
+        let Some(shard) = self
+            .shards
+            .iter()
+            .find(|s| s.address.eq_ignore_ascii_case(&normalized_req.from))
+        else {
+            self.metrics
+                .relayer_requests_rejected
+                .fetch_add(1, Ordering::Relaxed);
+            return Err(
+                "MultiTokenLedger.payERC20WithPermit requires msg.sender == payer; third-party gasless relaying requires a payer-parameterized contract entrypoint"
+                    .to_string(),
+            );
+        };
+
         if let Err(err) = self.record_session_if_new(&normalized_req.session_id_hash) {
             self.metrics
                 .relayer_requests_rejected
@@ -359,10 +376,7 @@ impl RelayerPool {
             return Err(err.to_string());
         }
 
-        let idx = self.rr_cursor.fetch_add(1, Ordering::Relaxed) % self.shards.len();
-        let shard = &self.shards[idx];
-
-        let assigned_nonce = {
+        let queue_sequence = {
             let mut guard = shard.state.lock().await;
             if guard.queue.len() >= MAX_QUEUED_PER_SHARD {
                 drop(guard);
@@ -372,15 +386,15 @@ impl RelayerPool {
                     .fetch_add(1, Ordering::Relaxed);
                 return Err("Relayer shard queue is full; retry shortly".to_string());
             }
-            let nonce = guard.next_nonce;
+            let seq = guard.next_nonce;
             guard.next_nonce += 1;
             guard.queue.push_back(QueuedPermitRelay {
                 relayer_shard: shard.address.clone(),
-                assigned_nonce: nonce,
+                queue_sequence: seq,
                 attempts: 0,
                 request: normalized_req.clone(),
             });
-            nonce
+            seq
         };
 
         self.metrics
@@ -390,7 +404,7 @@ impl RelayerPool {
         Ok(PermitRelayReceipt {
             status: "queued",
             relayer_shard: shard.address.clone(),
-            assigned_nonce,
+            queue_sequence,
             session_id_hash: normalized_req.session_id_hash,
         })
     }
@@ -762,9 +776,7 @@ pub async fn process_next_shard_item(
         }
         Err((true, reason)) => {
             metrics.relayer_rpc_errors.fetch_add(1, Ordering::Relaxed);
-            let mut retry_item = item;
-            retry_item.assigned_nonce = effective_nonce;
-            match pool.requeue_with_retry(shard_idx, retry_item).await {
+            match pool.requeue_with_retry(shard_idx, item).await {
                 Ok(attempt) => SubmissionOutcome::Requeued { attempt, reason },
                 Err(drop_reason) => {
                     pool.release_session(&session_hash);

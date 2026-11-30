@@ -145,7 +145,7 @@ async fn relayer_pool_shards_nonces_and_rejects_invalid_permits() {
     let valid_req = PermitRelayRequest {
         chain_id: 143,
         token: TOKEN_AUSD.to_string(),
-        from: ADDR_A.to_string(),
+        from: SHARD_1.to_string(),
         to: ADDR_B.to_string(),
         amount_wei: "5000000".to_string(),
         session_id_hash: format!("0x{}", "dd".repeat(32)),
@@ -157,6 +157,7 @@ async fn relayer_pool_shards_nonces_and_rejects_invalid_permits() {
 
     let r1 = pool.enqueue_permit_relay(&valid_req).await.unwrap();
     let mut valid_req_2 = valid_req.clone();
+    valid_req_2.from = SHARD_2.to_string();
     valid_req_2.session_id_hash = format!("0x{}", "de".repeat(32));
     let r2 = pool.enqueue_permit_relay(&valid_req_2).await.unwrap();
     let mut valid_req_3 = valid_req.clone();
@@ -164,21 +165,26 @@ async fn relayer_pool_shards_nonces_and_rejects_invalid_permits() {
     let r3 = pool.enqueue_permit_relay(&valid_req_3).await.unwrap();
 
     assert_eq!(r1.relayer_shard, SHARD_1);
-    assert_eq!(r1.assigned_nonce, 0);
+    assert_eq!(r1.queue_sequence, 0);
     assert_eq!(r2.relayer_shard, SHARD_2);
-    assert_eq!(r2.assigned_nonce, 0);
+    assert_eq!(r2.queue_sequence, 0);
     assert_eq!(r3.relayer_shard, SHARD_1);
-    assert_eq!(r3.assigned_nonce, 1);
+    assert_eq!(r3.queue_sequence, 1);
     assert_eq!(pool.pending_count().await, 3);
-    assert_eq!(pool.pop_next_for_shard(0).await.unwrap().assigned_nonce, 0);
+    assert_eq!(pool.pop_next_for_shard(0).await.unwrap().queue_sequence, 0);
     assert_eq!(pool.pending_count().await, 2);
+
+    let mut third_party = valid_req.clone();
+    third_party.from = ADDR_A.to_string();
+    third_party.session_id_hash = format!("0x{}", "e0".repeat(32));
+    assert!(pool.enqueue_permit_relay(&third_party).await.is_err());
 
     let mut expired = valid_req.clone();
     expired.deadline = 1;
     assert!(pool.enqueue_permit_relay(&expired).await.is_err());
 
     let mut self_pay = valid_req.clone();
-    self_pay.to = ADDR_A.to_string();
+    self_pay.to = SHARD_1.to_string();
     assert!(pool.enqueue_permit_relay(&self_pay).await.is_err());
 
     let mut oversized_amount = valid_req;
@@ -768,27 +774,16 @@ async fn relayer_worker_enforces_dedup_fail_closed_kms_nonce_reconciliation_and_
     let http_client = reqwest::Client::new();
     const MULTI_LEDGER: &str = "0x3333333333333333333333333333333333333333";
 
-    // 1. Third-party payer (from != relayer_shard) is refused so the relayer never charges its own shard account
+    // 1. Third-party payer (from != any configured relayer shard) is rejected immediately at enqueue
     let mut third_party_req = req1.clone();
     third_party_req.from = ADDR_B.to_string();
     third_party_req.to = ADDR_A.to_string();
     third_party_req.session_id_hash = format!("0x{}", "33".repeat(32));
     let tp_pool = RelayerPool::new(143, vec![ADDR_A.to_string()], metrics.clone());
-    tp_pool
+    assert!(tp_pool
         .enqueue_permit_relay(&third_party_req)
         .await
-        .unwrap();
-    let tp_outcome = process_next_shard_item(
-        &tp_pool,
-        0,
-        MULTI_LEDGER,
-        &rpc_url,
-        &http_client,
-        &MockTestSigner,
-        &metrics,
-    )
-    .await;
-    assert!(matches!(tp_outcome, SubmissionOutcome::Dropped { .. }));
+        .is_err());
 
     // 2. FailClosedKmsSigner refuses to sign (production default) without creating a nonce gap
     let outcome = process_next_shard_item(
@@ -804,7 +799,7 @@ async fn relayer_worker_enforces_dedup_fail_closed_kms_nonce_reconciliation_and_
     assert!(matches!(outcome, SubmissionOutcome::Dropped { .. }));
     assert_eq!(
         metrics.relayer_submission_failures.load(Ordering::Relaxed),
-        2
+        1
     );
     assert_eq!(metrics.relayer_nonce_conflicts.load(Ordering::Relaxed), 1);
 

@@ -442,7 +442,7 @@ export default function HomeScreen() {
                     <PressableScale
                       scaleTo={0.99}
                       onPress={() => openTx(tx)}
-                      accessibilityLabel={`${received ? 'Received from' : 'Sent to'} ${txTitle(tx)}, ${tx.amount} ${getTxTokenSymbol(tx)}`}
+                      accessibilityLabel={`${received ? 'Received from' : 'Sent to'} ${txTitle(tx)}, ${hidden ? 'amount hidden' : `${tx.amount} ${getTxTokenSymbol(tx)}`}`}
                       contentStyle={styles.row}>
                       <View style={[styles.rowIcon, {backgroundColor: iconColor}]}>
                         {problem ? (

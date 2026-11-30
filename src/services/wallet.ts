@@ -19,6 +19,7 @@ import {SUPPORTED_TOKENS} from '../config/tokens';
 import {estimateErc20LedgerGasCost} from './multiTokenLedger';
 import {PaymentLimits, checkPaymentLimits} from '../utils/validation';
 import {getStuckPayments} from './history';
+import {nonceManager} from './nonceManager';
 
 const KEYCHAIN_SERVICE = 'com.tappay.wallet';
 const PHRASE_SERVICE = 'com.tappay.wallet.phrase';
@@ -542,6 +543,7 @@ export async function deleteWallet(): Promise<boolean> {
     const keyRemoved = !keyExists || await Keychain.resetGenericPassword({service: KEYCHAIN_SERVICE});
     const phraseRemoved = !phraseExists || await Keychain.resetGenericPassword({service: PHRASE_SERVICE});
     await AsyncStorage.removeItem(ADDRESS_STORAGE_KEY);
+    nonceManager.reset();
     return keyRemoved !== false && phraseRemoved !== false;
   } catch (error) {
     console.error('Failed to delete wallet:', error);
@@ -881,7 +883,6 @@ export async function sendPayment(
     if (balance < amountWei) {
       return {txHash: null, error: 'Insufficient MON balance'};
     }
-    const nonce = await withRpcFailover(p => p.getTransactionCount(wallet.address, 'pending'));
     const feeData = await withRpcFailover(p => p.getFeeData());
 
     const txRequest = await ledger.payWithLog.populateTransaction(to, sessionIdHash, {
@@ -934,13 +935,20 @@ export async function sendPayment(
     // to every configured endpoint (same hash, same nonce), so it is idempotent and cannot
     // double-spend, while a single dropping or censoring node can no longer stop the payment.
     // It is never re-signed or re-sent with different fields.
-    const tx = await wallet.sendTransaction({
-      ...txRequest,
-      nonce,
-      gasLimit,
-      chainId: MONAD_CONFIG.chainId,
-      ...feeFields,
-    });
+    // Nonce allocation + broadcast are serialized per wallet so rapid back-to-back sends
+    // cannot collide on the same pending nonce when RPC nodes lag behind the mempool.
+    const tx = await nonceManager.withManagedNonce(
+      wallet.address,
+      () => withRpcFailover(p => p.getTransactionCount(wallet.address, 'pending')),
+      nonce =>
+        wallet.sendTransaction({
+          ...txRequest,
+          nonce,
+          gasLimit,
+          chainId: MONAD_CONFIG.chainId,
+          ...feeFields,
+        }),
+    );
 
     return {txHash: tx.hash};
   } catch (error: any) {

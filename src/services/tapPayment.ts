@@ -169,19 +169,27 @@ export async function readTapRecipient(
 export async function warmTapPreflight(tokenSymbol?: string): Promise<void> {
   const provider = getProvider();
   const tasks: Array<Promise<unknown>> = [warmFeeData(provider)];
-  if (tokenSymbol) {
-    const token = SUPPORTED_TOKENS[tokenSymbol.toUpperCase()];
-    if (token && !token.isNative && token.contractAddress) {
-      const owner = await getWalletAddress().catch(() => null);
-      if (owner) {
-        tasks.push(
-          warmErc20PermitPreflight(
-            provider,
-            token.contractAddress,
-            owner,
-            BigInt(MONAD_CONFIG.chainId),
-          ),
-        );
+  const tokensToWarm = tokenSymbol
+    ? [SUPPORTED_TOKENS[tokenSymbol.toUpperCase()]].filter(Boolean)
+    : Object.values(SUPPORTED_TOKENS).filter(t => !t.isNative && Boolean(t.contractAddress));
+
+  const erc20Tokens = tokensToWarm.filter(
+    t => t && !t.isNative && Boolean(t.contractAddress),
+  );
+  if (erc20Tokens.length > 0 && typeof getWalletAddress === 'function') {
+    const owner = await getWalletAddress().catch(() => null);
+    if (owner) {
+      for (const token of erc20Tokens) {
+        if (token.contractAddress) {
+          tasks.push(
+            warmErc20PermitPreflight(
+              provider,
+              token.contractAddress,
+              owner,
+              BigInt(MONAD_CONFIG.chainId),
+            ),
+          );
+        }
       }
     }
   }

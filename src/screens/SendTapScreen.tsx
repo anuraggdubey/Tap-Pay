@@ -22,11 +22,13 @@ import {validateAmount} from '../utils/validation';
 import {confirmPayBehindStuck} from '../utils/confirmAlert';
 import {formatMon, truncateAddress} from '../utils/format';
 import {
+  armTapReadySession,
   checkSufficientBalance,
   estimateGasCost,
   estimateTokenPaymentGasCost,
   BalanceCheckResult,
 } from '../services/wallet';
+import {tapReadySession} from '../services/tapReadySession';
 import {isNfcSupported, isNfcEnabled, openNfcSettings} from '../services/nfcReader';
 import {
   cancelTapSession,
@@ -82,6 +84,7 @@ export default function SendTapScreen({navigation}: Props) {
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [scanHint, setScanHint] = useState<string | null>(null);
+  const [tapReadyArmed, setTapReadyArmed] = useState(false);
 
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isMountedRef = useRef(true);
@@ -101,6 +104,9 @@ export default function SendTapScreen({navigation}: Props) {
     }
     return () => {
       isMountedRef.current = false;
+      if (typeof tapReadySession?.disarm === 'function') {
+        tapReadySession.disarm();
+      }
       cancelTapSession();
       if (countdownRef.current) {
         clearInterval(countdownRef.current);
@@ -109,6 +115,10 @@ export default function SendTapScreen({navigation}: Props) {
   }, []);
 
   useEffect(() => {
+    if (typeof tapReadySession?.disarm === 'function') {
+      tapReadySession.disarm();
+    }
+    setTapReadyArmed(false);
     const val = validateAmount(amount);
     if (!val.valid || !address) {
       setEstimatedGasWei(null);
@@ -175,6 +185,10 @@ export default function SendTapScreen({navigation}: Props) {
 
   const handleCancel = async () => {
     clearCountdown();
+    if (typeof tapReadySession?.disarm === 'function') {
+      tapReadySession.disarm();
+    }
+    setTapReadyArmed(false);
     await cancelTapSession();
     setConfirmVisible(false);
     setConfirming(false);
@@ -277,6 +291,7 @@ export default function SendTapScreen({navigation}: Props) {
     if (isMountedRef.current) {
       setConfirming(false);
       setConfirmVisible(false);
+      setTapReadyArmed(false);
 
       if (!result.txHash) {
         triggerHaptic.notificationError();
@@ -668,6 +683,30 @@ export default function SendTapScreen({navigation}: Props) {
     );
   }
 
+  const handleToggleTapReady = async () => {
+    if (tapReadyArmed) {
+      if (typeof tapReadySession?.disarm === 'function') {
+        tapReadySession.disarm();
+      }
+      setTapReadyArmed(false);
+      return;
+    }
+    const val = validateAmount(amount);
+    if (!val.valid || typeof armTapReadySession !== 'function') {
+      return;
+    }
+    try {
+      const armed = await armTapReadySession('MON', ethers.parseEther(amount));
+      if (isMountedRef.current) {
+        setTapReadyArmed(armed);
+      }
+    } catch {
+      if (isMountedRef.current) {
+        setTapReadyArmed(false);
+      }
+    }
+  };
+
   const displayAmount = amount === '' ? '0' : amount;
   const canPay = validateAmount(amount).valid && !loading;
 
@@ -708,6 +747,27 @@ export default function SendTapScreen({navigation}: Props) {
             <Text style={styles.gasHint}>
               Gas ~{formatMon(estimatedGasWei).replace(/ MON$/, '')}
             </Text>
+          )}
+          {validateAmount(amount).valid && !loading && (
+            <TouchableOpacity
+              style={[
+                styles.tapReadyPill,
+                tapReadyArmed && styles.tapReadyPillArmed,
+              ]}
+              onPress={handleToggleTapReady}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={
+                tapReadyArmed ? 'Disarm Tap-Ready session' : 'Pre-arm Tap-Ready session'
+              }>
+              <Text
+                style={[
+                  styles.tapReadyPillText,
+                  tapReadyArmed && styles.tapReadyPillTextArmed,
+                ]}>
+                {tapReadyArmed ? 'Tap-Ready Armed' : 'Arm Tap-Ready'}
+              </Text>
+            </TouchableOpacity>
           )}
         </View>
       </View>
@@ -841,6 +901,26 @@ function createStyles(colors: AppColors, isDark: boolean) {
     fontSize: 12,
     color: colors.textSubtle,
     fontWeight: '500',
+  },
+  tapReadyPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  tapReadyPillArmed: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accent,
+  },
+  tapReadyPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  tapReadyPillTextArmed: {
+    color: colors.background,
   },
   keypad: {
     paddingBottom: 8,

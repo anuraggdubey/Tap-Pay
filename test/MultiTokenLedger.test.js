@@ -340,4 +340,138 @@ describe("MultiTokenLedger", function () {
       ).to.be.revertedWithCustomError(ledger, "ZeroAmount");
     });
   });
+
+  describe("EIP-2612 Permit Payments (payERC20WithPermit)", function () {
+    let permitToken;
+
+    async function signPermit(signer, token, spender, value, deadline) {
+      const tokenAddress = await token.getAddress();
+      const nonce = await token.nonces(signer.address);
+      const { chainId } = await ethers.provider.getNetwork();
+      const domain = {
+        name: await token.name(),
+        version: "1",
+        chainId,
+        verifyingContract: tokenAddress,
+      };
+      const types = {
+        Permit: [
+          { name: "owner", type: "address" },
+          { name: "spender", type: "address" },
+          { name: "value", type: "uint256" },
+          { name: "nonce", type: "uint256" },
+          { name: "deadline", type: "uint256" },
+        ],
+      };
+      const signature = await signer.signTypedData(domain, types, {
+        owner: signer.address,
+        spender,
+        value,
+        nonce,
+        deadline,
+      });
+      return ethers.Signature.from(signature);
+    }
+
+    beforeEach(async function () {
+      const PermitFactory = await ethers.getContractFactory("MockERC20Permit");
+      permitToken = await PermitFactory.deploy("Agora Dollar Permit", "AUSDP");
+      await permitToken.waitForDeployment();
+      await permitToken.mint(sender.address, ethers.parseUnits("1000", 6));
+      await ledger.setSupportedToken(await permitToken.getAddress(), true);
+    });
+
+    it("should settle an ERC-20 payment in a single tx via EIP-2612 permit", async function () {
+      const amount = ethers.parseUnits("25", 6);
+      const tokenAddress = await permitToken.getAddress();
+      const ledgerAddress = await ledger.getAddress();
+      const latestBlock = await ethers.provider.getBlock("latest");
+      const deadline = latestBlock.timestamp + 3600;
+      const sig = await signPermit(sender, permitToken, ledgerAddress, amount, deadline);
+
+      expect(await permitToken.allowance(sender.address, ledgerAddress)).to.equal(0);
+
+      await expect(
+        ledger
+          .connect(sender)
+          .payERC20WithPermit(tokenAddress, recipient.address, amount, sessionIdHash, deadline, sig.v, sig.r, sig.s)
+      )
+        .to.emit(ledger, "PaymentLogged")
+        .withArgs(sender.address, recipient.address, tokenAddress, amount, sessionIdHash);
+
+      expect(await permitToken.balanceOf(recipient.address)).to.equal(amount);
+      expect(await permitToken.allowance(sender.address, ledgerAddress)).to.equal(0);
+      expect(await ledger.processedSessions(sender.address, sessionIdHash)).to.be.true;
+    });
+
+    it("should succeed even if an attacker front-runs the permit call", async function () {
+      const amount = ethers.parseUnits("15", 6);
+      const tokenAddress = await permitToken.getAddress();
+      const ledgerAddress = await ledger.getAddress();
+      const latestBlock = await ethers.provider.getBlock("latest");
+      const deadline = latestBlock.timestamp + 3600;
+      const sig = await signPermit(sender, permitToken, ledgerAddress, amount, deadline);
+
+      // Griefer submits the exact same permit before sender's ledger tx lands.
+      await permitToken
+        .connect(attacker)
+        .permit(sender.address, ledgerAddress, amount, deadline, sig.v, sig.r, sig.s);
+
+      await expect(
+        ledger
+          .connect(sender)
+          .payERC20WithPermit(tokenAddress, recipient.address, amount, sessionIdHash, deadline, sig.v, sig.r, sig.s)
+      )
+        .to.emit(ledger, "PaymentLogged")
+        .withArgs(sender.address, recipient.address, tokenAddress, amount, sessionIdHash);
+
+      expect(await permitToken.balanceOf(recipient.address)).to.equal(amount);
+    });
+
+    it("should revert when permit is expired and no allowance exists", async function () {
+      const amount = ethers.parseUnits("10", 6);
+      const tokenAddress = await permitToken.getAddress();
+      const ledgerAddress = await ledger.getAddress();
+      const latestBlock = await ethers.provider.getBlock("latest");
+      const expiredDeadline = latestBlock.timestamp - 10;
+      const sig = await signPermit(sender, permitToken, ledgerAddress, amount, expiredDeadline);
+
+      await expect(
+        ledger
+          .connect(sender)
+          .payERC20WithPermit(tokenAddress, recipient.address, amount, sessionIdHash, expiredDeadline, sig.v, sig.r, sig.s)
+      ).to.be.reverted;
+
+      expect(await permitToken.balanceOf(recipient.address)).to.equal(0);
+      expect(await ledger.processedSessions(sender.address, sessionIdHash)).to.be.false;
+    });
+
+    it("should reject replayed session hashes and unwhitelisted tokens", async function () {
+      const amount = ethers.parseUnits("10", 6);
+      const tokenAddress = await permitToken.getAddress();
+      const ledgerAddress = await ledger.getAddress();
+      const latestBlock = await ethers.provider.getBlock("latest");
+      const deadline = latestBlock.timestamp + 3600;
+      const sig1 = await signPermit(sender, permitToken, ledgerAddress, amount, deadline);
+
+      await ledger
+        .connect(sender)
+        .payERC20WithPermit(tokenAddress, recipient.address, amount, sessionIdHash, deadline, sig1.v, sig1.r, sig1.s);
+
+      const sig2 = await signPermit(sender, permitToken, ledgerAddress, amount, deadline);
+      await expect(
+        ledger
+          .connect(sender)
+          .payERC20WithPermit(tokenAddress, recipient.address, amount, sessionIdHash, deadline, sig2.v, sig2.r, sig2.s)
+      ).to.be.revertedWithCustomError(ledger, "SessionAlreadyProcessed");
+
+      await ledger.setSupportedToken(tokenAddress, false);
+      const freshSession = ethers.id("session-fresh-unwhitelisted");
+      await expect(
+        ledger
+          .connect(sender)
+          .payERC20WithPermit(tokenAddress, recipient.address, amount, freshSession, deadline, sig2.v, sig2.r, sig2.s)
+      ).to.be.revertedWithCustomError(ledger, "UnsupportedToken");
+    });
+  });
 });

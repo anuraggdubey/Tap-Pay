@@ -15,6 +15,11 @@ pub struct GatewayMetrics {
     pub rate_limited_requests: AtomicU64,
     pub relayer_requests_accepted: AtomicU64,
     pub relayer_requests_rejected: AtomicU64,
+    pub relayer_submissions_broadcast: AtomicU64,
+    pub relayer_submission_failures: AtomicU64,
+    pub relayer_rpc_errors: AtomicU64,
+    pub relayer_nonce_conflicts: AtomicU64,
+    pub relayer_retry_attempts: AtomicU64,
     pub optimistic_pushes_accepted: AtomicU64,
     pub optimistic_pushes_rejected: AtomicU64,
 }
@@ -62,6 +67,21 @@ impl GatewayMetrics {
              # HELP tappay_relayer_requests_rejected Gasless permit relay requests rejected\n\
              # TYPE tappay_relayer_requests_rejected counter\n\
              tappay_relayer_requests_rejected {}\n\
+             # HELP tappay_relayer_submissions_broadcast Gasless permit transactions broadcast to Monad RPC\n\
+             # TYPE tappay_relayer_submissions_broadcast counter\n\
+             tappay_relayer_submissions_broadcast {}\n\
+             # HELP tappay_relayer_submission_failures Gasless permit submissions permanently failed\n\
+             # TYPE tappay_relayer_submission_failures counter\n\
+             tappay_relayer_submission_failures {}\n\
+             # HELP tappay_relayer_rpc_errors Transient RPC errors encountered by relayer worker\n\
+             # TYPE tappay_relayer_rpc_errors counter\n\
+             tappay_relayer_rpc_errors {}\n\
+             # HELP tappay_relayer_nonce_conflicts Shard nonce conflicts reconciled against chain pending nonce\n\
+             # TYPE tappay_relayer_nonce_conflicts counter\n\
+             tappay_relayer_nonce_conflicts {}\n\
+             # HELP tappay_relayer_retry_attempts Gasless permit submission retries scheduled\n\
+             # TYPE tappay_relayer_retry_attempts counter\n\
+             tappay_relayer_retry_attempts {}\n\
              # HELP tappay_optimistic_pushes_accepted Verified two-stage optimistic pushes accepted\n\
              # TYPE tappay_optimistic_pushes_accepted counter\n\
              tappay_optimistic_pushes_accepted {}\n\
@@ -80,6 +100,11 @@ impl GatewayMetrics {
             self.rate_limited_requests.load(Ordering::Relaxed),
             self.relayer_requests_accepted.load(Ordering::Relaxed),
             self.relayer_requests_rejected.load(Ordering::Relaxed),
+            self.relayer_submissions_broadcast.load(Ordering::Relaxed),
+            self.relayer_submission_failures.load(Ordering::Relaxed),
+            self.relayer_rpc_errors.load(Ordering::Relaxed),
+            self.relayer_nonce_conflicts.load(Ordering::Relaxed),
+            self.relayer_retry_attempts.load(Ordering::Relaxed),
             self.optimistic_pushes_accepted.load(Ordering::Relaxed),
             self.optimistic_pushes_rejected.load(Ordering::Relaxed),
         )

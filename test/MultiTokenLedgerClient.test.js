@@ -20,6 +20,14 @@ function loadClient(ledgerAddress) {
     if (id === '../utils/paymentSession') {
       return {createSessionIdHash: () => ethers.hexlify(ethers.randomBytes(32))};
     }
+    if (id === './preflightCache') {
+      return {
+        getCachedFeeData: provider => provider.getFeeData(),
+        getCachedEip2612Metadata: async () => null,
+        getCachedPermitNonce: async () => 0n,
+        invalidatePermitNonce: () => {},
+      };
+    }
     return require(id);
   };
   client._compile(compiled.outputText, filename);

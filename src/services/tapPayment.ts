@@ -16,6 +16,7 @@ import {
 import {
   corroborateLog,
   getActiveRpcUrl,
+  getProvider,
   getWalletAddress,
   sendPayment,
   withRpcFailover,
@@ -28,6 +29,7 @@ import {
   PaymentStreamHint,
   subscribeToPaymentStream,
 } from './paymentStream';
+import {warmErc20PermitPreflight, warmFeeData} from './preflightCache';
 import {
   createSessionIdHash,
   hashSessionId,
@@ -161,8 +163,35 @@ export async function readTapRecipient(
 }
 
 /**
+ * Best-effort pre-tap warmup: populates gas fee snapshot and (for ERC-20 tokens)
+ * immutable EIP-2612 metadata + permit nonce before phones physically touch.
+ */
+export async function warmTapPreflight(tokenSymbol?: string): Promise<void> {
+  const provider = getProvider();
+  const tasks: Array<Promise<unknown>> = [warmFeeData(provider)];
+  if (tokenSymbol) {
+    const token = SUPPORTED_TOKENS[tokenSymbol.toUpperCase()];
+    if (token && !token.isNative && token.contractAddress) {
+      const owner = await getWalletAddress().catch(() => null);
+      if (owner) {
+        tasks.push(
+          warmErc20PermitPreflight(
+            provider,
+            token.contractAddress,
+            owner,
+            BigInt(MONAD_CONFIG.chainId),
+          ),
+        );
+      }
+    }
+  }
+  await Promise.allSettled(tasks);
+}
+
+/**
  * Step 2 — sign and broadcast to a recipient the user has ALREADY confirmed on screen.
- * Signing triggers the device biometric / screen-lock prompt inside sendPayment().
+ * Uses a pre-armed Tap-Ready session when constraints match strictly; otherwise triggers
+ * the device biometric / screen-lock prompt.
  */
 export async function broadcastTapPayment(
   receiverAddress: string,

@@ -32,6 +32,7 @@ import {
   cancelTapSession,
   readTapRecipient,
   broadcastTapPayment,
+  warmTapPreflight,
   TapRecipient,
   TapSenderPhase,
 } from '../services/tapPayment';
@@ -95,6 +96,9 @@ export default function SendTapScreen({navigation}: Props) {
 
   useEffect(() => {
     isMountedRef.current = true;
+    if (typeof warmTapPreflight === 'function') {
+      warmTapPreflight().catch(() => {});
+    }
     return () => {
       isMountedRef.current = false;
       cancelTapSession();

@@ -20,6 +20,8 @@ import {estimateErc20LedgerGasCost} from './multiTokenLedger';
 import {PaymentLimits, checkPaymentLimits} from '../utils/validation';
 import {getStuckPayments} from './history';
 import {nonceManager} from './nonceManager';
+import {clearPreflightCache} from './preflightCache';
+import {tapReadySession} from './tapReadySession';
 
 const KEYCHAIN_SERVICE = 'com.tappay.wallet';
 const PHRASE_SERVICE = 'com.tappay.wallet.phrase';
@@ -71,6 +73,7 @@ function applyCustomRpc(url: string | null) {
   _currentRpcIndex = 0;
   _provider = null;
   _readProviders.clear();
+  clearPreflightCache();
 }
 
 /** Resolves once the stored custom RPC (if any) has been loaded. Awaited before any RPC call. */
@@ -544,6 +547,8 @@ export async function deleteWallet(): Promise<boolean> {
     const phraseRemoved = !phraseExists || await Keychain.resetGenericPassword({service: PHRASE_SERVICE});
     await AsyncStorage.removeItem(ADDRESS_STORAGE_KEY);
     nonceManager.reset();
+    tapReadySession.disarm();
+    clearPreflightCache();
     return keyRemoved !== false && phraseRemoved !== false;
   } catch (error) {
     console.error('Failed to delete wallet:', error);

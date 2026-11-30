@@ -6,6 +6,12 @@
 import {ethers} from 'ethers';
 import {MONAD_CONFIG} from '../config/monad';
 import {createSessionIdHash} from '../utils/paymentSession';
+import {
+  getCachedEip2612Metadata,
+  getCachedFeeData,
+  getCachedPermitNonce,
+  invalidatePermitNonce,
+} from './preflightCache';
 
 export const MULTI_TOKEN_LEDGER_ABI = [
   'function payWithLog(address to, bytes32 sessionIdHash) external payable',
@@ -14,13 +20,6 @@ export const MULTI_TOKEN_LEDGER_ABI = [
   'event PaymentLogged(address indexed from, address indexed to, address indexed token, uint256 amount, bytes32 sessionIdHash)',
   'error ZeroReceivedAmount()',
   'error SafeERC20FailedOperation(address token)',
-];
-
-const ERC20_PERMIT_PROBE_ABI = [
-  'function name() view returns (string)',
-  'function version() view returns (string)',
-  'function nonces(address owner) view returns (uint256)',
-  'function DOMAIN_SEPARATOR() view returns (bytes32)',
 ];
 
 const DEFAULT_PERMIT_TTL_SEC = 10 * 60;
@@ -54,34 +53,6 @@ export async function signErc20Permit(
     return null;
   }
 
-  const token = new ethers.Contract(tokenAddress, ERC20_PERMIT_PROBE_ABI, signer);
-  let name: string;
-  let nonce: bigint;
-  let version = '1';
-  try {
-    const [tokenName, tokenNonce, domainSep] = await Promise.all([
-      token.name(),
-      token.nonces(signer.address),
-      token.DOMAIN_SEPARATOR(),
-    ]);
-    if (typeof tokenName !== 'string' || !tokenName || typeof domainSep !== 'string') {
-      return null;
-    }
-    name = tokenName;
-    nonce = BigInt(tokenNonce);
-  } catch {
-    return null;
-  }
-
-  try {
-    const v = await token.version();
-    if (typeof v === 'string' && v.trim()) {
-      version = v;
-    }
-  } catch {
-    // Most EIP-2612 tokens (OpenZeppelin ERC20Permit) omit version() and use "1".
-  }
-
   let chainId: bigint = BigInt(MONAD_CONFIG.chainId);
   try {
     const net = await signer.provider?.getNetwork();
@@ -92,13 +63,25 @@ export async function signErc20Permit(
     // Fall back to configured Monad chainId.
   }
 
+  const meta = await getCachedEip2612Metadata(signer, tokenAddress, chainId);
+  if (!meta) {
+    return null;
+  }
+
+  let nonce: bigint;
+  try {
+    nonce = await getCachedPermitNonce(signer, tokenAddress, signer.address, chainId);
+  } catch {
+    return null;
+  }
+
   const deadline = BigInt(
     deadlineSec ?? Math.floor(Date.now() / 1000) + DEFAULT_PERMIT_TTL_SEC,
   );
   const signatureHex = await signer.signTypedData(
     {
-      name,
-      version,
+      name: meta.name,
+      version: meta.version,
       chainId,
       verifyingContract: tokenAddress,
     },
@@ -246,7 +229,7 @@ export async function estimateErc20LedgerGasCost(
     totalGas += ERC20_LEDGER_PAY_GAS_FALLBACK;
   }
 
-  const feeData = await provider.getFeeData();
+  const feeData = await getCachedFeeData(provider);
   const gasPrice =
     feeData.maxFeePerGas && feeData.maxFeePerGas > 0n
       ? feeData.maxFeePerGas
@@ -309,7 +292,7 @@ export async function sendErc20ViaMultiTokenLedger(
           }
         }
         if (canUsePermit) {
-          return await ledger.payERC20WithPermit(
+          const tx = await ledger.payERC20WithPermit(
             tokenAddress,
             to,
             amountRaw,
@@ -319,6 +302,17 @@ export async function sendErc20ViaMultiTokenLedger(
             permit.r,
             permit.s,
           );
+          let chainId: bigint = BigInt(MONAD_CONFIG.chainId);
+          try {
+            const net = await signer.provider?.getNetwork();
+            if (net?.chainId) {
+              chainId = net.chainId;
+            }
+          } catch {
+            // Fall back to configured Monad chainId.
+          }
+          invalidatePermitNonce(tokenAddress, signer.address, chainId);
+          return tx;
         }
       }
     }

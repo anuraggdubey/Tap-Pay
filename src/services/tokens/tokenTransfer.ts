@@ -11,13 +11,15 @@
  */
 
 import {ethers} from 'ethers';
-import {getProvider, loadPrivateKey} from '../wallet';
+import {getProvider, getWalletAddress, loadPrivateKey} from '../wallet';
 import {SUPPORTED_TOKENS, ERC20_ABI, parseTokenAmount} from '../../config/tokens';
 import {
   isMultiTokenLedgerEnabled,
   sendErc20ViaMultiTokenLedger,
   sendMonViaMultiTokenLedger,
 } from '../multiTokenLedger';
+import {notifyOptimisticPayment} from '../paymentStream';
+import {tapReadySession} from '../tapReadySession';
 
 // ─── Types ────────────────────────────────────────────────────────
 
@@ -43,6 +45,10 @@ export interface TransferParams {
   tokenSymbol: string;
   /** Optional NFC tap session hash to bind the on-chain PaymentLogged event */
   sessionIdHash?: string;
+  /** Prefer 1-tx EIP-2612 permit on MultiTokenLedger (defaults to true, falls back cleanly). */
+  preferPermit?: boolean;
+  /** Consume a pre-armed Tap-Ready biometric session when constraints match strictly. */
+  useTapReadySession?: boolean;
 }
 
 // ─── Core Transfer Function ───────────────────────────────────────
@@ -107,12 +113,32 @@ export async function sendTokenTransfer(
     };
   }
 
-  // The signing key is only ever obtained through phone authentication (fingerprint / face /
-  // screen lock). There is no other signer path.
+  // The signing key is only ever obtained through phone authentication (either an active
+  // pre-armed Tap-Ready biometric window with strict cap/token/address matching, or an
+  // interactive fingerprint / face / screen-lock prompt).
   let signer: ethers.Wallet | undefined;
-  const pk = await loadPrivateKey('Authenticate to send payment');
-  if (pk) {
-    signer = new ethers.Wallet(pk, getProvider());
+  if (params.useTapReadySession !== false && tapReadySession.getStatus().armed) {
+    const cachedAddress =
+      typeof getWalletAddress === 'function' ? await getWalletAddress() : null;
+    if (cachedAddress) {
+      const armedWallet = tapReadySession.consume(
+        cachedAddress,
+        token.symbol,
+        amountRaw,
+      );
+      if (armedWallet) {
+        signer = armedWallet.provider
+          ? armedWallet
+          : armedWallet.connect(getProvider());
+      }
+    }
+  }
+
+  if (!signer) {
+    const pk = await loadPrivateKey('Authenticate to send payment');
+    if (pk) {
+      signer = new ethers.Wallet(pk, getProvider());
+    }
   }
 
   if (!signer) {
@@ -127,7 +153,14 @@ export async function sendTokenTransfer(
 
   // Route to correct transfer type
   if (token.isNative) {
-    return await sendNativeTransfer(signer, to, amountRaw, token.symbol, amount);
+    return await sendNativeTransfer(
+      signer,
+      to,
+      amountRaw,
+      token.symbol,
+      amount,
+      sessionIdHash,
+    );
   }
 
   if (!token.contractAddress) {
@@ -148,6 +181,7 @@ export async function sendTokenTransfer(
     token.symbol,
     amount,
     sessionIdHash,
+    params.preferPermit ?? true,
   );
 }
 
@@ -162,6 +196,7 @@ async function sendNativeTransfer(
   amountWei: bigint,
   symbol: string,
   displayAmount: string,
+  sessionIdHash?: string,
 ): Promise<TransferResult> {
   try {
     const balance = await signer.provider!.getBalance(signer.address);
@@ -176,10 +211,24 @@ async function sendNativeTransfer(
     }
 
     let tx;
-    if (isMultiTokenLedgerEnabled()) {
-      tx = await sendMonViaMultiTokenLedger(signer, to, amountWei);
+    const usedLedger = isMultiTokenLedgerEnabled();
+    if (usedLedger) {
+      tx = sessionIdHash
+        ? await sendMonViaMultiTokenLedger(signer, to, amountWei, sessionIdHash)
+        : await sendMonViaMultiTokenLedger(signer, to, amountWei);
     } else {
       tx = await signer.sendTransaction({to, value: amountWei});
+    }
+
+    if (usedLedger && tx.hash) {
+      notifyOptimisticPayment({
+        txHash: tx.hash,
+        from: signer.address,
+        to,
+        tokenSymbol: symbol,
+        amountWei,
+        sessionIdHash,
+      }).catch(() => {});
     }
 
     return {
@@ -200,7 +249,7 @@ async function sendNativeTransfer(
 }
 
 /**
- * Send ERC-20 token transfer via the token's transfer() function.
+ * Send ERC-20 token transfer via MultiTokenLedger (with EIP-2612 permit fast-path) or direct ERC-20 transfer.
  */
 async function sendERC20Transfer(
   signer: ethers.Wallet,
@@ -210,6 +259,7 @@ async function sendERC20Transfer(
   symbol: string,
   displayAmount: string,
   sessionIdHash?: string,
+  preferPermit = true,
 ): Promise<TransferResult> {
   try {
     // Create contract instance connected to the signer
@@ -244,23 +294,30 @@ async function sendERC20Transfer(
     }
 
     let tx;
-    if (isMultiTokenLedgerEnabled()) {
-      tx = sessionIdHash
-        ? await sendErc20ViaMultiTokenLedger(
-            signer,
-            contractAddress,
-            to,
-            amountRaw,
-            sessionIdHash,
-          )
-        : await sendErc20ViaMultiTokenLedger(
-            signer,
-            contractAddress,
-            to,
-            amountRaw,
-          );
+    const usedLedger = isMultiTokenLedgerEnabled();
+    if (usedLedger) {
+      tx = await sendErc20ViaMultiTokenLedger(
+        signer,
+        contractAddress,
+        to,
+        amountRaw,
+        sessionIdHash,
+        {preferPermit},
+      );
     } else {
       tx = await tokenContract.transfer(to, amountRaw);
+    }
+
+    if (usedLedger && tx.hash) {
+      notifyOptimisticPayment({
+        txHash: tx.hash,
+        from: signer.address,
+        to,
+        token: contractAddress,
+        tokenSymbol: symbol,
+        amountWei: amountRaw,
+        sessionIdHash,
+      }).catch(() => {});
     }
 
     return {

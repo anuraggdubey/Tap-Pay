@@ -13,6 +13,7 @@ jest.mock('../../src/services/wallet', () => ({
 }));
 
 import {
+  clearRegistryCache,
   registerUsername,
   resolveUsername,
   resolveUsernameDetails,
@@ -24,6 +25,7 @@ const ADDRESS = '0x1111111111111111111111111111111111111111';
 
 beforeEach(() => {
   jest.clearAllMocks();
+  clearRegistryCache();
 });
 
 describe('username lookups use exact-match RPCs', () => {

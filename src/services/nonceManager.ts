@@ -28,7 +28,8 @@ const DEFAULT_WATERMARK_TTL_MS = 30_000;
 
 interface NonceWatermark {
   nextNonce: number;
-  updatedAt: number;
+  /** Timestamp when the local watermark first advanced ahead of chainPending. */
+  firstPendingAt: number;
 }
 
 export class NonceManager {
@@ -89,17 +90,20 @@ export class NonceManager {
       const now = Date.now();
       const entry = this.nextByAddress.get(key);
       const localNext =
-        entry !== undefined && now - entry.updatedAt <= this.watermarkTtlMs
+        entry !== undefined && now - entry.firstPendingAt <= this.watermarkTtlMs
           ? entry.nextNonce
           : undefined;
       if (entry !== undefined && localNext === undefined) {
         this.nextByAddress.delete(key);
       }
-      const assigned = localNext !== undefined ? Math.max(chainPending, localNext) : chainPending;
+      const usingLocalAhead = localNext !== undefined && localNext > chainPending;
+      const assigned = usingLocalAhead ? localNext : chainPending;
 
       try {
         const result = await broadcast(assigned);
-        this.nextByAddress.set(key, {nextNonce: assigned + 1, updatedAt: Date.now()});
+        const firstPendingAt =
+          usingLocalAhead && entry !== undefined ? entry.firstPendingAt : Date.now();
+        this.nextByAddress.set(key, {nextNonce: assigned + 1, firstPendingAt});
         return result;
       } catch (error) {
         if (isNonceError(error)) {
@@ -116,7 +120,7 @@ export class NonceManager {
     if (!entry) {
       return undefined;
     }
-    if (Date.now() - entry.updatedAt > this.watermarkTtlMs) {
+    if (Date.now() - entry.firstPendingAt > this.watermarkTtlMs) {
       this.nextByAddress.delete(this.normalize(address));
       return undefined;
     }

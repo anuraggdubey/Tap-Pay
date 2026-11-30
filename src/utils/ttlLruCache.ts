@@ -19,9 +19,14 @@ export interface CacheLoadResult<V> {
   ttlMs?: number;
 }
 
+interface InFlightLoad<V> {
+  promise: Promise<V>;
+  token: object;
+}
+
 export class TtlLruCache<V> {
   private readonly entries = new Map<string, CacheEntry<V>>();
-  private readonly inFlight = new Map<string, Promise<V>>();
+  private readonly inFlight = new Map<string, InFlightLoad<V>>();
 
   constructor(
     private readonly maxEntries: number,
@@ -68,6 +73,7 @@ export class TtlLruCache<V> {
 
   delete(key: string): void {
     this.entries.delete(key);
+    this.inFlight.delete(key);
   }
 
   clear(): void {
@@ -91,22 +97,23 @@ export class TtlLruCache<V> {
 
     const existing = this.inFlight.get(key);
     if (existing) {
-      return existing;
+      return existing.promise;
     }
 
+    const token = {};
     const promise = (async () => {
       const result = await loader();
-      if (result.cacheable) {
+      if (result.cacheable && this.inFlight.get(key)?.token === token) {
         this.set(key, result.value, result.ttlMs ?? this.defaultTtlMs);
       }
       return result.value;
     })();
 
-    this.inFlight.set(key, promise);
+    this.inFlight.set(key, {promise, token});
     try {
       return await promise;
     } finally {
-      if (this.inFlight.get(key) === promise) {
+      if (this.inFlight.get(key)?.token === token) {
         this.inFlight.delete(key);
       }
     }

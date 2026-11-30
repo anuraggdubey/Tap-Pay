@@ -235,12 +235,13 @@ export async function resolveUsernameDetails(username: string): Promise<Username
     } catch (error: any) {
       console.warn('Username details lookup failed, using the basic lookup:', error?.message || error);
     }
-    // Backends without migration 011 only offer the address.
+    // Backends without migration 011 only offer the address. Do not cache this
+    // fallback in detailsCache so transient RPC errors retry on the next lookup.
     const address = await resolveUsername(username);
     if (!address) {
       return {value: null, cacheable: false};
     }
-    return {value: {address, registeredAt: null}, cacheable: true, ttlMs: REGISTRY_HIT_TTL_MS};
+    return {value: {address, registeredAt: null}, cacheable: false};
   });
 }
 

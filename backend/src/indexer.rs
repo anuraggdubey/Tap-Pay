@@ -557,12 +557,10 @@ async fn run_single_ws_session(
                             if let Some(event) = decode_payment_log(&raw_log, config.monad_chain_id) {
                                 let blk = event.block_number;
                                 metrics.indexer_head_block.fetch_max(blk, Ordering::Relaxed);
-                                // Only advance the contiguous cursor when HTTP catch-up completed
-                                // for this live session, and stop at `blk` (never `blk + 1`) so a
-                                // mid-block disconnect re-scans `blk` and deduplicates safely.
-                                if catchup_complete {
-                                    *next_block = Some(next_block.map_or(blk, |cur| cur.max(blk)));
-                                }
+                                // Do not advance `next_block` from sparse WS logs: only contiguous
+                                // HTTP `eth_getLogs` catch-up advances `next_block` so any block
+                                // dropped by the WS provider is always re-scanned on reconnect
+                                // (already-delivered logs are deduplicated by `dedup`).
                                 metrics.indexer_logs_processed.fetch_add(1, Ordering::Relaxed);
                                 metrics.indexer_ws_events.fetch_add(1, Ordering::Relaxed);
                                 hub.publish(event);

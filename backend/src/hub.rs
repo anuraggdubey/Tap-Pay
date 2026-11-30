@@ -138,33 +138,46 @@ impl PaymentHub {
             .is_some_and(|seen_at| now.duration_since(*seen_at) < OPTIMISTIC_DEDUP_TTL)
     }
 
-    /// Record an optimistic tx hash if not recently seen (bounded capacity, TTL-pruned).
-    /// Returns `true` if newly recorded, `false` if already pushed within TTL.
+    /// Atomically record an optimistic tx hash if not recently seen (bounded capacity, TTL-pruned).
+    /// Returns `true` if newly recorded, `false` if already pushed within TTL or if the cache is
+    /// full of unexpired entries (fail-closed against duplicate pushes).
     pub fn try_mark_optimistic_tx(&self, tx_hash: &str) -> bool {
+        use dashmap::mapref::entry::Entry;
+
         let key = tx_hash.trim().to_lowercase();
         let now = Instant::now();
-        if let Some(seen_at) = self.seen_optimistic_txs.get(&key) {
-            if now.duration_since(*seen_at) < OPTIMISTIC_DEDUP_TTL {
+
+        // Fast-path: check/insert atomically under the shard write lock before pruning.
+        if let Entry::Occupied(mut occupied) = self.seen_optimistic_txs.entry(key.clone()) {
+            if now.duration_since(*occupied.get()) < OPTIMISTIC_DEDUP_TTL {
                 return false;
             }
+            occupied.insert(now);
+            return true;
         }
+
         if self.seen_optimistic_txs.len() >= MAX_OPTIMISTIC_DEDUP_ENTRIES {
             self.seen_optimistic_txs
                 .retain(|_, seen_at| now.duration_since(*seen_at) < OPTIMISTIC_DEDUP_TTL);
             if self.seen_optimistic_txs.len() >= MAX_OPTIMISTIC_DEDUP_ENTRIES {
-                // Drop iterator read guard before calling remove() to prevent shard deadlock.
-                let evict_key = self
-                    .seen_optimistic_txs
-                    .iter()
-                    .next()
-                    .map(|e| e.key().clone());
-                if let Some(evict_key) = evict_key {
-                    self.seen_optimistic_txs.remove(&evict_key);
-                }
+                return false;
             }
         }
-        self.seen_optimistic_txs.insert(key, now);
-        true
+
+        match self.seen_optimistic_txs.entry(key) {
+            Entry::Occupied(mut occupied) => {
+                if now.duration_since(*occupied.get()) < OPTIMISTIC_DEDUP_TTL {
+                    false
+                } else {
+                    occupied.insert(now);
+                    true
+                }
+            }
+            Entry::Vacant(vacant) => {
+                vacant.insert(now);
+                true
+            }
+        }
     }
 
     /// Fan out a payment event to every receiver subscribed to `event.to`.

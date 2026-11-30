@@ -323,6 +323,12 @@ impl RelayerPool {
         }
     }
 
+    /// Release a previously reserved `sessionIdHash` when a queued item is dropped
+    /// before any transaction broadcast is attempted.
+    pub fn release_session(&self, session_hash: &str) {
+        self.seen_sessions.remove(session_hash);
+    }
+
     /// Validate a gasless permit request, reject duplicate sessions, reserve a monotonic nonce
     /// on the next relayer shard, and retain the payload in the shard's bounded submission queue.
     pub async fn enqueue_permit_relay(
@@ -582,7 +588,13 @@ async fn broadcast_raw_tx(
         .timeout(Duration::from_secs(8))
         .send()
         .await
-        .map_err(|_| (true, "RPC transport error broadcasting raw tx".to_string()))?;
+        .map_err(|_| {
+            (
+                false,
+                "Uncertain RPC transport error broadcasting raw tx; refusing to re-sign"
+                    .to_string(),
+            )
+        })?;
     let status = resp.status();
     if status.is_server_error() || status.as_u16() == 429 {
         return Err((true, format!("Transient RPC HTTP {status}")));
@@ -590,17 +602,16 @@ async fn broadcast_raw_tx(
     if !status.is_success() {
         return Err((false, format!("Permanent RPC HTTP {status}")));
     }
-    let parsed: JsonRpcStringResponse = resp
-        .json()
-        .await
-        .map_err(|_| (true, "Malformed JSON-RPC broadcast response".to_string()))?;
+    let parsed: JsonRpcStringResponse = resp.json().await.map_err(|_| {
+        (
+            false,
+            "Uncertain malformed JSON-RPC broadcast response; refusing to re-sign".to_string(),
+        )
+    })?;
     if let Some(err) = parsed.error {
         let lower = err.message.to_lowercase();
-        let retryable = lower.contains("nonce too low")
-            || lower.contains("underpriced")
-            || lower.contains("timeout")
-            || lower.contains("busy")
-            || err.code == -32005;
+        let retryable =
+            lower.contains("underpriced") || lower.contains("busy") || err.code == -32005;
         return Err((retryable, format!("RPC error {}", err.code)));
     }
     let tx_hash = parsed.result.ok_or_else(|| {
@@ -635,6 +646,7 @@ pub async fn process_next_shard_item(
     };
 
     if !is_valid_evm_address(multi_ledger_address) {
+        pool.release_session(&item.request.session_id_hash);
         metrics
             .relayer_submission_failures
             .fetch_add(1, Ordering::Relaxed);
@@ -648,6 +660,7 @@ pub async fn process_next_shard_item(
     // charges its own shard account or submits guaranteed-revert transactions until a dedicated
     // meta-tx `payERC20WithPermitFrom(address payer, ...)` contract entrypoint is deployed.
     if !item.request.from.eq_ignore_ascii_case(&item.relayer_shard) {
+        pool.release_session(&item.request.session_id_hash);
         metrics
             .relayer_submission_failures
             .fetch_add(1, Ordering::Relaxed);
@@ -657,6 +670,7 @@ pub async fn process_next_shard_item(
     }
 
     if item.request.deadline <= current_unix_secs() {
+        pool.release_session(&item.request.session_id_hash);
         metrics
             .relayer_submission_failures
             .fetch_add(1, Ordering::Relaxed);
@@ -668,6 +682,7 @@ pub async fn process_next_shard_item(
     let data_hex = match encode_pay_erc20_with_permit(&item.request) {
         Ok(hex) => hex,
         Err(reason) => {
+            pool.release_session(&item.request.session_id_hash);
             metrics
                 .relayer_submission_failures
                 .fetch_add(1, Ordering::Relaxed);
@@ -675,6 +690,7 @@ pub async fn process_next_shard_item(
         }
     };
 
+    let session_hash = item.request.session_id_hash.clone();
     let chain_pending = match fetch_pending_nonce(client, rpc_url, &item.relayer_shard).await {
         Ok(n) => n,
         Err(reason) => {
@@ -682,6 +698,7 @@ pub async fn process_next_shard_item(
             return match pool.requeue_with_retry(shard_idx, item).await {
                 Ok(attempt) => SubmissionOutcome::Requeued { attempt, reason },
                 Err(drop_reason) => {
+                    pool.release_session(&session_hash);
                     metrics
                         .relayer_submission_failures
                         .fetch_add(1, Ordering::Relaxed);
@@ -705,12 +722,28 @@ pub async fn process_next_shard_item(
 
     let raw_tx_hex = match signer.sign_raw_tx(&unsigned).await {
         Ok(raw) => raw,
-        Err(err) => {
+        Err(err @ SignerError::NotConfigured(_)) => {
+            pool.release_session(&session_hash);
             metrics
                 .relayer_submission_failures
                 .fetch_add(1, Ordering::Relaxed);
             return SubmissionOutcome::Dropped {
                 reason: err.to_string(),
+            };
+        }
+        Err(err @ SignerError::SigningFailed(_)) => {
+            let reason = err.to_string();
+            return match pool.requeue_with_retry(shard_idx, item).await {
+                Ok(attempt) => SubmissionOutcome::Requeued { attempt, reason },
+                Err(drop_reason) => {
+                    pool.release_session(&session_hash);
+                    metrics
+                        .relayer_submission_failures
+                        .fetch_add(1, Ordering::Relaxed);
+                    SubmissionOutcome::Dropped {
+                        reason: drop_reason,
+                    }
+                }
             };
         }
     };
@@ -734,6 +767,7 @@ pub async fn process_next_shard_item(
             match pool.requeue_with_retry(shard_idx, retry_item).await {
                 Ok(attempt) => SubmissionOutcome::Requeued { attempt, reason },
                 Err(drop_reason) => {
+                    pool.release_session(&session_hash);
                     metrics
                         .relayer_submission_failures
                         .fetch_add(1, Ordering::Relaxed);
@@ -744,6 +778,8 @@ pub async fn process_next_shard_item(
             }
         }
         Err((false, reason)) => {
+            // Keep session_hash locked on uncertain/permanent broadcast failure so an
+            // already-accepted transaction cannot be re-submitted under a new nonce.
             metrics
                 .relayer_submission_failures
                 .fetch_add(1, Ordering::Relaxed);

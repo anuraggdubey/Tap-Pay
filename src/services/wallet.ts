@@ -20,6 +20,8 @@ import {estimateErc20LedgerGasCost} from './multiTokenLedger';
 import {PaymentLimits, checkPaymentLimits} from '../utils/validation';
 import {getStuckPayments} from './history';
 import {nonceManager} from './nonceManager';
+import {clearPreflightCache} from './preflightCache';
+import {tapReadySession} from './tapReadySession';
 
 const KEYCHAIN_SERVICE = 'com.tappay.wallet';
 const PHRASE_SERVICE = 'com.tappay.wallet.phrase';
@@ -71,6 +73,7 @@ function applyCustomRpc(url: string | null) {
   _currentRpcIndex = 0;
   _provider = null;
   _readProviders.clear();
+  clearPreflightCache();
 }
 
 /** Resolves once the stored custom RPC (if any) has been loaded. Awaited before any RPC call. */
@@ -544,6 +547,8 @@ export async function deleteWallet(): Promise<boolean> {
     const phraseRemoved = !phraseExists || await Keychain.resetGenericPassword({service: PHRASE_SERVICE});
     await AsyncStorage.removeItem(ADDRESS_STORAGE_KEY);
     nonceManager.reset();
+    tapReadySession.disarm();
+    clearPreflightCache();
     return keyRemoved !== false && phraseRemoved !== false;
   } catch (error) {
     console.error('Failed to delete wallet:', error);
@@ -841,7 +846,28 @@ export async function signMessage(
 }
 
 /**
- * Build, sign, and broadcast a transaction to TapPayLedger.payWithLog()
+ * Authenticate once via device biometrics and pre-arm a volatile, single-use,
+ * spend-capped Tap-Ready session (hard 60s max TTL) for the given token and cap.
+ */
+export async function armTapReadySession(
+  tokenSymbol: string,
+  maxAmountWei: bigint,
+  ttlMs?: number,
+): Promise<boolean> {
+  const key = await loadPrivateKey('Authenticate to pre-arm Tap-Ready payment');
+  if (!key) {
+    return false;
+  }
+  const signer = new ethers.Wallet(key);
+  tapReadySession.arm(signer, {tokenSymbol, maxAmountWei, ttlMs});
+  return true;
+}
+
+/**
+ * Send a payment through TapPayLedger.payWithLog() using the stored wallet.
+ * Uses a pre-armed Tap-Ready session if constraints match strictly; otherwise
+ * prompts device biometric/screen-lock authentication.
+ *
  * @returns The transaction hash, or null on failure
  */
 export async function sendPayment(
@@ -850,9 +876,21 @@ export async function sendPayment(
   sessionIdHash?: string,
   authPromptTitle = 'Confirm Biometric Authorization to Send Payment',
 ): Promise<{txHash: string | null; error?: string}> {
-  const key = await loadPrivateKey(authPromptTitle);
-  if (!key) {
-    return {txHash: null, error: 'Authentication cancelled or wallet not found'};
+  const storedAddr = await getWalletAddress();
+  const armedSigner = storedAddr
+    ? tapReadySession.consume({
+        walletAddress: storedAddr,
+        tokenSymbol: 'MON',
+        amountWei,
+      })
+    : null;
+
+  let key: string | null = null;
+  if (!armedSigner) {
+    key = await loadPrivateKey(authPromptTitle);
+    if (!key) {
+      return {txHash: null, error: 'Authentication cancelled or wallet not found'};
+    }
   }
 
   // Payments go only through the TapPayLedger. We never silently fall back to a plain transfer
@@ -868,7 +906,9 @@ export async function sendPayment(
   try {
     await rpcReady;
     const provider = getProvider();
-    const wallet = new ethers.Wallet(key, provider);
+    const wallet = armedSigner
+      ? armedSigner.connect(provider)
+      : new ethers.Wallet(key!, provider);
     const ledger = new ethers.Contract(ledgerAddress, LEDGER_ABI, wallet);
 
     // The ledger rejects amounts outside [minPayment, maxPayment] and every payment while paused.

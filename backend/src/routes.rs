@@ -260,10 +260,16 @@ async fn relay_permit_handler(
             StatusCode::ACCEPTED,
             Json(serde_json::to_value(receipt).unwrap_or_default()),
         ),
-        Err(err) => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": err })),
-        ),
+        Err(err) => {
+            let status = if err.contains("retry shortly") {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else if err.starts_with("Duplicate sessionIdHash") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            (status, Json(serde_json::json!({ "error": err })))
+        }
     }
 }
 

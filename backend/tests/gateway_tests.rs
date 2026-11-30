@@ -145,7 +145,7 @@ async fn relayer_pool_shards_nonces_and_rejects_invalid_permits() {
     let valid_req = PermitRelayRequest {
         chain_id: 143,
         token: TOKEN_AUSD.to_string(),
-        from: ADDR_A.to_string(),
+        from: SHARD_1.to_string(),
         to: ADDR_B.to_string(),
         amount_wei: "5000000".to_string(),
         session_id_hash: format!("0x{}", "dd".repeat(32)),
@@ -156,25 +156,35 @@ async fn relayer_pool_shards_nonces_and_rejects_invalid_permits() {
     };
 
     let r1 = pool.enqueue_permit_relay(&valid_req).await.unwrap();
-    let r2 = pool.enqueue_permit_relay(&valid_req).await.unwrap();
-    let r3 = pool.enqueue_permit_relay(&valid_req).await.unwrap();
+    let mut valid_req_2 = valid_req.clone();
+    valid_req_2.from = SHARD_2.to_string();
+    valid_req_2.session_id_hash = format!("0x{}", "de".repeat(32));
+    let r2 = pool.enqueue_permit_relay(&valid_req_2).await.unwrap();
+    let mut valid_req_3 = valid_req.clone();
+    valid_req_3.session_id_hash = format!("0x{}", "df".repeat(32));
+    let r3 = pool.enqueue_permit_relay(&valid_req_3).await.unwrap();
 
     assert_eq!(r1.relayer_shard, SHARD_1);
-    assert_eq!(r1.assigned_nonce, 0);
+    assert_eq!(r1.queue_sequence, 0);
     assert_eq!(r2.relayer_shard, SHARD_2);
-    assert_eq!(r2.assigned_nonce, 0);
+    assert_eq!(r2.queue_sequence, 0);
     assert_eq!(r3.relayer_shard, SHARD_1);
-    assert_eq!(r3.assigned_nonce, 1);
+    assert_eq!(r3.queue_sequence, 1);
     assert_eq!(pool.pending_count().await, 3);
-    assert_eq!(pool.pop_next_for_shard(0).await.unwrap().assigned_nonce, 0);
+    assert_eq!(pool.pop_next_for_shard(0).await.unwrap().queue_sequence, 0);
     assert_eq!(pool.pending_count().await, 2);
+
+    let mut third_party = valid_req.clone();
+    third_party.from = ADDR_A.to_string();
+    third_party.session_id_hash = format!("0x{}", "e0".repeat(32));
+    assert!(pool.enqueue_permit_relay(&third_party).await.is_err());
 
     let mut expired = valid_req.clone();
     expired.deadline = 1;
     assert!(pool.enqueue_permit_relay(&expired).await.is_err());
 
     let mut self_pay = valid_req.clone();
-    self_pay.to = ADDR_A.to_string();
+    self_pay.to = SHARD_1.to_string();
     assert!(pool.enqueue_permit_relay(&self_pay).await.is_err());
 
     let mut oversized_amount = valid_req;
@@ -660,4 +670,183 @@ async fn optimistic_push_validates_cap_verifies_rpc_and_fans_out_stage1_event() 
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn relayer_worker_enforces_dedup_fail_closed_kms_nonce_reconciliation_and_retry() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tappay_gateway::relayer::{
+        encode_pay_erc20_with_permit, process_next_shard_item, FailClosedKmsSigner, MockTestSigner,
+        PermitRelayRequest, RelayerPool, SubmissionOutcome,
+    };
+
+    let metrics = Arc::new(GatewayMetrics::new());
+    let pool = RelayerPool::new(143, vec![ADDR_A.to_string()], metrics.clone());
+
+    let future_deadline = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 600;
+    let session_1 = format!("0x{}", "11".repeat(32));
+    let session_2 = format!("0x{}", "22".repeat(32));
+
+    let req1 = PermitRelayRequest {
+        chain_id: 143,
+        token: TOKEN_AUSD.to_string(),
+        from: ADDR_A.to_string(),
+        to: ADDR_B.to_string(),
+        amount_wei: "5000000".to_string(),
+        session_id_hash: session_1.clone(),
+        deadline: future_deadline,
+        v: 27,
+        r: format!("0x{}", "aa".repeat(32)),
+        s: format!("0x{}", "bb".repeat(32)),
+    };
+
+    // ABI calldata encoding: 0x + 4-byte selector (8 hex) + 8 * 32-byte words (512 hex) = 522 chars
+    let calldata = encode_pay_erc20_with_permit(&req1).expect("calldata should encode");
+    assert_eq!(calldata.len(), 2 + 8 + 8 * 64);
+
+    // Enqueue succeeds once; duplicate sessionIdHash is rejected
+    pool.enqueue_permit_relay(&req1)
+        .await
+        .expect("first enqueue should succeed");
+    assert!(pool.enqueue_permit_relay(&req1).await.is_err());
+
+    // Mock Monad RPC: eth_getTransactionCount returns nonce 5; first eth_sendRawTransaction returns 503, second returns txHash
+    let send_calls = Arc::new(AtomicUsize::new(0));
+    let send_calls_for_mock = send_calls.clone();
+    let expected_tx_hash = format!("0x{}", "ef".repeat(32));
+    let expected_tx_for_mock = expected_tx_hash.clone();
+
+    let mock_rpc = axum::Router::new().route(
+        "/",
+        axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| {
+            let send_calls = send_calls_for_mock.clone();
+            let expected_tx = expected_tx_for_mock.clone();
+            async move {
+                let method = body
+                    .get("method")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                if method == "eth_getTransactionCount" {
+                    return (
+                        StatusCode::OK,
+                        axum::Json(serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "result": "0x5"
+                        })),
+                    );
+                }
+                if method == "eth_sendRawTransaction" {
+                    let n = send_calls.fetch_add(1, Ordering::Relaxed);
+                    if n == 0 {
+                        return (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            axum::Json(serde_json::json!({"error": "busy"})),
+                        );
+                    }
+                    return (
+                        StatusCode::OK,
+                        axum::Json(serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "result": expected_tx
+                        })),
+                    );
+                }
+                (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(serde_json::json!({"error": "unexpected method"})),
+                )
+            }
+        }),
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let rpc_url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(listener, mock_rpc).await.unwrap();
+    });
+
+    let http_client = reqwest::Client::new();
+    const MULTI_LEDGER: &str = "0x3333333333333333333333333333333333333333";
+
+    // 1. Third-party payer (from != any configured relayer shard) is rejected immediately at enqueue
+    let mut third_party_req = req1.clone();
+    third_party_req.from = ADDR_B.to_string();
+    third_party_req.to = ADDR_A.to_string();
+    third_party_req.session_id_hash = format!("0x{}", "33".repeat(32));
+    let tp_pool = RelayerPool::new(143, vec![ADDR_A.to_string()], metrics.clone());
+    assert!(tp_pool
+        .enqueue_permit_relay(&third_party_req)
+        .await
+        .is_err());
+
+    // 2. FailClosedKmsSigner refuses to sign (production default) without creating a nonce gap
+    let outcome = process_next_shard_item(
+        &pool,
+        0,
+        MULTI_LEDGER,
+        &rpc_url,
+        &http_client,
+        &FailClosedKmsSigner,
+        &metrics,
+    )
+    .await;
+    assert!(matches!(outcome, SubmissionOutcome::Dropped { .. }));
+    assert_eq!(
+        metrics.relayer_submission_failures.load(Ordering::Relaxed),
+        1
+    );
+    assert_eq!(metrics.relayer_nonce_conflicts.load(Ordering::Relaxed), 1);
+
+    // 3. Enqueue a second permit and run MockTestSigner: first attempt retries on 503,
+    // second broadcasts at chain pending nonce 5 (no nonce gap left by the dropped permit above!)
+    let mut req2 = req1;
+    req2.session_id_hash = session_2;
+    pool.enqueue_permit_relay(&req2).await.unwrap();
+
+    let first_try = process_next_shard_item(
+        &pool,
+        0,
+        MULTI_LEDGER,
+        &rpc_url,
+        &http_client,
+        &MockTestSigner,
+        &metrics,
+    )
+    .await;
+    assert!(matches!(
+        first_try,
+        SubmissionOutcome::Requeued { attempt: 1, .. }
+    ));
+    assert_eq!(metrics.relayer_retry_attempts.load(Ordering::Relaxed), 1);
+
+    let second_try = process_next_shard_item(
+        &pool,
+        0,
+        MULTI_LEDGER,
+        &rpc_url,
+        &http_client,
+        &MockTestSigner,
+        &metrics,
+    )
+    .await;
+    assert_eq!(
+        second_try,
+        SubmissionOutcome::Broadcast {
+            tx_hash: expected_tx_hash,
+            nonce: 5,
+            shard: ADDR_A.to_lowercase(),
+        }
+    );
+    assert_eq!(
+        metrics
+            .relayer_submissions_broadcast
+            .load(Ordering::Relaxed),
+        1
+    );
 }

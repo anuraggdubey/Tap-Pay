@@ -60,7 +60,7 @@ export const sys = {
 };
 
 export const lightColors: AppColors = {
-  background: '#F2F2F7',
+  background: '#FFFFFF',
   backgroundSoft: '#FFFFFF',
   surface: '#FFFFFF',
   surfaceElevated: '#E5E5EA',
@@ -70,22 +70,22 @@ export const lightColors: AppColors = {
   border: '#E5E5EA',
   borderSubtle: '#E5E5EA',
   borderStrong: '#C7C7CC',
-  text: '#000000',
-  textMuted: '#6C6C70',
-  textSubtle: '#8E8E93',
+  text: '#0D0F11',
+  textMuted: '#6B7280',
+  textSubtle: '#9CA3AF',
   textOnAccent: '#FFFFFF',
-  accent: '#007AFF',
+  accent: '#0D0F11',
   accentSoft: '#5AA9FF',
   accentDeep: '#0062CC',
-  accentWash: '#E3F0FF',
+  accentWash: '#F4F5F7',
   accentPurple: '#AF52DE',
   accentPurpleSoft: '#BF5AF2',
-  success: '#34C759',
+  success: '#10A34A',
   successSoft: '#E4F7E9',
   danger: '#FF3B30',
   warning: '#FF9500',
   black: '#000000',
-  separator: 'rgba(60, 60, 67, 0.29)',
+  separator: '#ECEEF1',
 };
 
 export const darkColors: AppColors = {

@@ -1,9 +1,4 @@
-/**
- * ReceiveTapScreen — NFC Card Emulation mode for One-Way NFC
- * Broadcasts address and polls for incoming payments.
- */
-
-import React, {useState, useEffect, useRef, useMemo} from 'react';
+import React, {useState, useRef, useMemo, useCallback} from 'react';
 import {
   View,
   Text,
@@ -11,256 +6,177 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
+  Modal,
+  AppState,
+  Linking,
 } from 'react-native';
 import {NativeStackNavigationProp} from '@react-navigation/native-stack';
+import {useFocusEffect} from '@react-navigation/native';
+import QRCode from 'react-native-qrcode-svg';
 import {useWallet} from '../context/WalletContext';
 import {useTheme} from '../context/ThemeContext';
 import {RootStackParamList} from '../navigation/AppNavigator';
+import {initNfc, isNfcEnabled} from '../services/nfcReader';
+import {createHceReceiverLease} from '../services/hce';
 import {
-  initNfc,
-  isNfcSupported,
-  isNfcEnabled,
-  openNfcSettings,
-} from '../services/nfcReader';
-import {
-  createReceiverBroadcastLease,
-  snapshotCurrentBlockNumber,
+  createIntent,
   waitForIncomingPayment,
-  type ExpectedPaymentRequest,
+  recordIncomingIntent,
 } from '../services/tapPayment';
-import {
-  createTapSessionNonce,
-  hashSessionId,
-} from '../utils/paymentSession';
-import {
-  validateTapPaymentRequest,
-  type TapPaymentRequest,
-} from '../utils/apdu';
-import {SUPPORTED_TOKENS} from '../config/tokens';
-import {reverseResolveAddress} from '../services/registry';
-import {recordTransaction} from '../services/history';
+import {getPrices, requireFreshPrices} from '../services/prices';
+import {validateAmount} from '../utils/validation';
+import {fiatToAtomic, formatAtomic} from '../utils/amounts';
+import {encodePaymentRequest} from '../utils/apdu';
+import {USDC_MINT} from '../config/solana';
+import type {PaymentIntent} from '../types/payment';
 import NfcNotAvailableModal from '../components/NfcNotAvailableModal';
 import NfcWaitingCard from '../components/NfcWaitingCard';
-import {triggerHaptic} from '../utils/haptics';
 import {truncateAddress} from '../utils/format';
-import {SESSION_TIMEOUT_MS} from '../config/monad';
 import PressableScale from '../components/PressableScale';
 import type {AppColors} from '../theme';
-
 type Props = {
   navigation: NativeStackNavigationProp<RootStackParamList, 'ReceiveTap'>;
 };
-
 export default function ReceiveTapScreen({navigation}: Props) {
-  const {address, balance, refreshBalance} = useWallet();
-  const {colors} = useTheme();
+  const {address} = useWallet(),
+    {colors} = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const [nfcModalVisible, setNfcModalVisible] = useState(false);
-  const [sessionState, setSessionState] = useState<'searching' | 'expired' | 'received'>('searching');
-  const [sessionAttempt, setSessionAttempt] = useState(0);
-  const [requestEditorOpen, setRequestEditorOpen] = useState(false);
-  const [requestAmountInput, setRequestAmountInput] = useState('');
-  const [requestTokenInput, setRequestTokenInput] = useState<string>('MON');
-  const [activeRequest, setActiveRequest] = useState<
-    (TapPaymentRequest & {amountWei: bigint}) | null
-  >(null);
-
-  const isMountedRef = useRef(true);
-  // Use refs for values that change but shouldn't restart the HCE session
-  const balanceRef = useRef(balance);
-  const navigationRef = useRef(navigation);
-  const refreshBalanceRef = useRef(refreshBalance);
-  balanceRef.current = balance;
-  navigationRef.current = navigation;
-  refreshBalanceRef.current = refreshBalance;
-
-  useEffect(() => {
-    navigation.setOptions({headerShown: false});
-  }, [navigation]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const {start: startReceiverBroadcast, stop: stopReceiverBroadcast} = createReceiverBroadcastLease();
-    isMountedRef.current = true;
-    setSessionState('searching');
-    const controller = new AbortController();
-    let sessionTimer: ReturnType<typeof setTimeout> | undefined;
-    let stopPromise: Promise<void> | undefined;
-    let paymentFound = false;
-
-    const stopSession = () => {
-      controller.abort();
-      if (sessionTimer !== undefined) clearTimeout(sessionTimer);
-      if (!stopPromise) {
-        stopPromise = stopReceiverBroadcast().catch(error => {
-          console.error('Failed to stop receive session:', error);
-        });
-      }
-      return stopPromise;
-    };
-    const expireSession = async () => {
-      await stopSession();
-      if (!cancelled && !paymentFound) setSessionState('expired');
-    };
-
-    (async () => {
-      await initNfc();
-      if (cancelled) return;
-
-      const supported = await isNfcSupported();
-      if (cancelled) return;
-      if (!supported) {
-        if (isMountedRef.current) {
-          setNfcModalVisible(true);
-        }
-        return;
-      }
-
-      const enabled = await isNfcEnabled();
-      if (cancelled) return;
-      if (!enabled) {
-        Alert.alert(
-          'NFC Disabled',
-          'Please enable NFC in your device settings to receive payments.',
-          [
-            {text: 'Cancel', style: 'cancel'},
-            {text: 'Settings', onPress: () => openNfcSettings()},
-          ],
-        );
-        return;
-      }
-
-      if (address) {
-        const expiresAt = Date.now() + SESSION_TIMEOUT_MS;
-        const sessionNonce = createTapSessionNonce();
-        const expectedSessionIdHash = hashSessionId(sessionNonce);
-        sessionTimer = setTimeout(() => { expireSession(); }, SESSION_TIMEOUT_MS);
-        const paymentRequest: TapPaymentRequest | undefined = activeRequest
-          ? {amount: activeRequest.amount, tokenSymbol: activeRequest.tokenSymbol}
-          : undefined;
-        const expectedRequest: ExpectedPaymentRequest | undefined = activeRequest
-          ? {amountWei: activeRequest.amountWei, tokenSymbol: activeRequest.tokenSymbol}
-          : undefined;
-        // Snapshot starting block head in parallel with HCE activation (#136)
-        const startBlockPromise =
-          typeof snapshotCurrentBlockNumber === 'function'
-            ? snapshotCurrentBlockNumber()
-            : undefined;
-        // Start HCE broadcasting address + per-session nonce (and optional payment request)
-        const started = await startReceiverBroadcast(address, expiresAt, {
-          sessionNonce,
-          paymentRequest,
-        });
-        if (!started) {
-           if (cancelled) return;
-           Alert.alert('Error', 'Failed to start NFC broadcast.');
-           return;
-        }
-
-        if (cancelled) {
-          await stopReceiverBroadcast();
-          return;
-        }
-        // Detection is driven by a confirmed on-chain ledger event bound to this tap session.
-        if (controller.signal.aborted) {
-          await stopReceiverBroadcast();
-          return;
-        }
-        const payment = await waitForIncomingPayment(
-          address,
-          Math.max(0, expiresAt - Date.now()),
-          controller.signal,
-          {
-            sessionIdHash: expectedSessionIdHash,
-            paymentRequest: expectedRequest,
-          },
-          startBlockPromise,
-        );
-
-        if (payment.detected && !cancelled && !controller.signal.aborted) {
-          paymentFound = true;
-          setSessionState('received');
-          await stopSession();
-
-          const tokenSymbol = payment.tokenSymbol || 'MON';
-          const amountStr = payment.amountDisplay ?? 'Unknown';
-
-          const senderAddress = payment.senderAddress || '';
-          let senderUsername: string | undefined;
-          if (senderAddress) {
-            try {
-              senderUsername =
-                (await reverseResolveAddress(senderAddress)) || undefined;
-            } catch {
-              // Username lookup is optional
-            }
-          }
-
-          if (cancelled) return;
-          refreshBalanceRef.current();
-          triggerHaptic.notificationSuccess();
-
-          const counterpartyLabel = senderAddress || 'Unknown (Tap)';
-
-          recordTransaction({
-            walletAddress: address,
-            direction: 'received',
-            counterparty: counterpartyLabel,
-            counterpartyUsername: senderUsername,
-            amount: amountStr,
-            tokenSymbol,
-            // Pending until a quorum receipt confirms it: the status screen (waitForReceipt) or
-            // reconcilePendingTransactions moves it to confirmed (#123).
-            status: payment.txHash ? 'pending' : 'confirmed',
-            txHash: payment.txHash || 'tap-payment',
-          });
-
-          navigationRef.current.replace('TransactionStatus', {
-            txHash: payment.txHash || 'tap-payment',
-            amount: amountStr,
-            recipient: counterpartyLabel,
-            direction: 'received',
-            counterpartyUsername: senderUsername,
-            waitForBalance: false,
-            expectedAmountWei: '0',
-            tokenSymbol,
-          });
-        }
-      }
-    })().catch(() => {
-      if (!cancelled && !controller.signal.aborted) {
-        Alert.alert('Receive session ended', 'Could not monitor payments. Please restart the session.');
-      }
-    }).finally(expireSession);
-
-    return () => {
-      cancelled = true;
-      isMountedRef.current = false;
-      stopSession();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, sessionAttempt, activeRequest]);
-
-  const handleApplyRequest = () => {
-    const trimmed = requestAmountInput.trim();
-    if (!trimmed) {
-      setActiveRequest(null);
-      setRequestEditorOpen(false);
-      return;
-    }
-    const validated = validateTapPaymentRequest(trimmed, requestTokenInput);
-    if (!validated) {
-      Alert.alert(
-        'Invalid Request',
-        `Enter a valid positive ${requestTokenInput} amount.`,
+  const [nfcModalVisible, setNfcModalVisible] = useState(false),
+    [sessionState, setSessionState] = useState<
+      'searching' | 'expired' | 'received'
+    >('searching'),
+    [sessionAttempt, setSessionAttempt] = useState(0);
+  const [requestEditorOpen, setRequestEditorOpen] = useState(false),
+    [requestAmountInput, setRequestAmountInput] = useState(''),
+    [requestTokenInput, setRequestTokenInput] = useState('SOL');
+  const [activeRequest, setActiveRequest] = useState<{
+      amount: string;
+      tokenSymbol: string;
+      mint: string | null;
+      fiatAmount?: string;
+    } | null>(null),
+    [intent, setIntent] = useState<PaymentIntent | null>(null),
+    [qrVisible, setQrVisible] = useState(false),
+    [hint, setHint] = useState<string | null>(null);
+  const applying = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!address) return;
+      let live = true;
+      const controller = new AbortController(),
+        lease = createHceReceiverLease();
+      let navigateTimer: ReturnType<typeof setTimeout> | undefined;
+      const request = createIntent(
+        address,
+        activeRequest?.amount || '',
+        activeRequest?.mint || null,
+        activeRequest?.fiatAmount
       );
-      return;
+      setIntent(request);
+      setSessionState('searching');
+      setHint(null);
+      const stop = () => {
+        controller.abort();
+        void lease.stop();
+      };
+      const timer = setTimeout(() => {
+        if (live) {
+          setSessionState('expired');
+          void lease.stop();
+        }
+      }, Math.max(0, request.expiresAt - Date.now()));
+      const app = AppState.addEventListener('change', state => {
+        if (state !== 'active') {
+          stop();
+          if (live) {
+            setSessionState('expired');
+            setQrVisible(false);
+          }
+        }
+      });
+      void (async () => {
+        try {
+          await recordIncomingIntent(request);
+          if (!live) return;
+          const supported = (await initNfc()) && (await isNfcEnabled());
+          if (!live) return;
+          if (supported)
+            await lease.start(encodePaymentRequest(request), request.expiresAt);
+          else setHint('NFC unavailable. Show the payment QR instead.');
+        } catch (error) {
+          if (live) setHint((error as Error).message);
+        }
+      })();
+      void (async () => {
+        while (live && !controller.signal.aborted) {
+          try {
+            await waitForIncomingPayment(request, controller.signal, row => {
+              if (!live) return;
+              setSessionState('received');
+              void lease.stop();
+              navigateTimer = setTimeout(() => {
+                if (live)
+                  navigation.replace('TransactionStatus', {
+                    recordId: row.id,
+                    celebrate: true,
+                  });
+              }, 500);
+            });
+            return;
+          } catch {
+            if (live)
+              setHint(
+                'Checking settlement. Check History if this takes longer than expected.'
+              );
+            await new Promise(resolve => setTimeout(resolve, 2000));
+          }
+        }
+      })();
+      return () => {
+        live = false;
+        stop();
+        clearTimeout(timer);
+        if (navigateTimer) clearTimeout(navigateTimer);
+        app.remove();
+      };
+      // Restart deliberately acquires a new native lease and unique reference.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [address, activeRequest, sessionAttempt, navigation])
+  );
+  const handleApplyRequest = async () => {
+    if (applying.current) return;
+    applying.current = true;
+    try {
+      const raw = requestAmountInput.trim();
+      if (
+        raw &&
+        !validateAmount(
+          raw,
+          requestTokenInput === 'SOL' ? 9 : requestTokenInput === 'INR' ? 2 : 6
+        ).valid
+      )
+        throw new Error('Enter a valid positive amount.');
+      let amount = raw;
+      if (requestTokenInput === 'INR') {
+        if (!raw) throw new Error('Enter an INR amount.');
+        const prices = await getPrices();
+        requireFreshPrices(prices);
+        amount = formatAtomic(fiatToAtomic(raw, prices['usd-coin'].inr, 6), 6);
+      }
+      setActiveRequest({
+        amount,
+        tokenSymbol: requestTokenInput === 'INR' ? 'USDC' : requestTokenInput,
+        mint: requestTokenInput === 'SOL' ? null : USDC_MINT.toBase58(),
+        ...(requestTokenInput === 'INR' ? {fiatAmount: raw} : {}),
+      });
+      setRequestEditorOpen(false);
+    } catch (error) {
+      Alert.alert('Payment request', (error as Error).message);
+    } finally {
+      applying.current = false;
     }
-    setActiveRequest(validated);
-    setRequestEditorOpen(false);
   };
-
-  const tokenSymbols = Object.keys(SUPPORTED_TOKENS);
+  const tokenSymbols = ['SOL', 'USDC', 'INR'];
 
   return (
     <View style={styles.root}>
@@ -268,8 +184,9 @@ export default function ReceiveTapScreen({navigation}: Props) {
         accent="blue"
         phase={sessionState}
         direction="receive"
-        amount={activeRequest?.amount}
-        tokenSymbol={activeRequest?.tokenSymbol}
+        amount={activeRequest?.amount || undefined}
+        tokenSymbol={activeRequest?.tokenSymbol || 'SOL'}
+        hint={hint}
         onClose={() => navigation.goBack()}
         footer={
           <>
@@ -277,12 +194,13 @@ export default function ReceiveTapScreen({navigation}: Props) {
               <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="Restart receive session"
-                onPress={() => setSessionAttempt(attempt => attempt + 1)}>
+                onPress={() => setSessionAttempt(attempt => attempt + 1)}
+              >
                 <Text style={styles.restart}>Restart receive session</Text>
               </PressableScale>
             )}
-            {sessionState !== 'received' && (
-              requestEditorOpen ? (
+            {sessionState !== 'received' &&
+              (requestEditorOpen ? (
                 <View style={styles.requestCard}>
                   <View style={styles.tokenRow}>
                     {tokenSymbols.map(sym => {
@@ -290,14 +208,19 @@ export default function ReceiveTapScreen({navigation}: Props) {
                       return (
                         <TouchableOpacity
                           key={sym}
-                          style={[styles.tokenChip, selected && styles.tokenChipSelected]}
+                          style={[
+                            styles.tokenChip,
+                            selected && styles.tokenChipSelected,
+                          ]}
                           onPress={() => setRequestTokenInput(sym)}
-                          activeOpacity={0.7}>
+                          activeOpacity={0.7}
+                        >
                           <Text
                             style={[
                               styles.tokenChipText,
                               selected && styles.tokenChipTextSelected,
-                            ]}>
+                            ]}
+                          >
                             {sym}
                           </Text>
                         </TouchableOpacity>
@@ -316,7 +239,8 @@ export default function ReceiveTapScreen({navigation}: Props) {
                     <TouchableOpacity
                       style={styles.applyBtn}
                       onPress={handleApplyRequest}
-                      activeOpacity={0.8}>
+                      activeOpacity={0.8}
+                    >
                       <Text style={styles.applyBtnText}>Set</Text>
                     </TouchableOpacity>
                   </View>
@@ -325,14 +249,38 @@ export default function ReceiveTapScreen({navigation}: Props) {
                 <TouchableOpacity
                   style={styles.requestToggle}
                   onPress={() => setRequestEditorOpen(true)}
-                  activeOpacity={0.7}>
+                  activeOpacity={0.7}
+                >
                   <Text style={styles.requestToggleText}>
-                    {activeRequest
-                      ? `Requesting ${activeRequest.amount} ${activeRequest.tokenSymbol} · Edit`
+                    {activeRequest?.amount
+                      ? `Requesting ${activeRequest.amount} ${
+                          activeRequest.tokenSymbol
+                        }${
+                          activeRequest.fiatAmount
+                            ? ` (INR ${activeRequest.fiatAmount})`
+                            : ''
+                        } · Edit`
                       : 'Request specific amount'}
                   </Text>
                 </TouchableOpacity>
-              )
+              ))}
+            {intent && (
+              <TouchableOpacity
+                style={styles.requestToggle}
+                onPress={() => setQrVisible(true)}
+              >
+                <Text style={styles.requestToggleText}>Show Payment QR</Text>
+              </TouchableOpacity>
+            )}
+            {activeRequest?.fiatAmount && (
+              <Text
+                style={styles.walletHint}
+                onPress={() =>
+                  void Linking.openURL('https://www.coingecko.com/en/api')
+                }
+              >
+                Price data provided by CoinGecko
+              </Text>
             )}
             {!!address ? (
               <Text style={styles.walletHint}>
@@ -343,6 +291,49 @@ export default function ReceiveTapScreen({navigation}: Props) {
         }
       />
 
+      <Modal
+        visible={qrVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setQrVisible(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.65)',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+        >
+          <View
+            style={[
+              styles.requestCard,
+              {
+                backgroundColor: colors.surfaceSolid,
+                padding: 24,
+                alignItems: 'center',
+              },
+            ]}
+          >
+            <Text style={[styles.requestToggleText, {marginBottom: 20}]}>
+              Solana payment request
+            </Text>
+            {intent && (
+              <QRCode
+                value={encodePaymentRequest(intent)}
+                size={230}
+                quietZone={16}
+              />
+            )}
+            <TouchableOpacity
+              style={styles.requestToggle}
+              onPress={() => setQrVisible(false)}
+            >
+              <Text style={styles.requestToggleText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
       <NfcNotAvailableModal
         visible={nfcModalVisible}
         onClose={() => setNfcModalVisible(false)}
@@ -354,7 +345,6 @@ export default function ReceiveTapScreen({navigation}: Props) {
     </View>
   );
 }
-
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
   root: {
@@ -371,7 +361,7 @@ function createStyles(colors: AppColors) {
   },
   restart: {
     color: colors.accent,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
     textAlign: 'center',
     padding: 16,
@@ -433,7 +423,7 @@ function createStyles(colors: AppColors) {
     paddingHorizontal: 12,
     color: colors.text,
     backgroundColor: 'rgba(255,255,255,0.08)',
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '600',
   },
   applyBtn: {
@@ -446,7 +436,7 @@ function createStyles(colors: AppColors) {
   },
   applyBtnText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '700',
   },
   });

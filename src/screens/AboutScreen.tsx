@@ -1,87 +1,113 @@
-/**
- * AboutScreen — app info, features and security in iOS grouped lists.
- */
-
-import React, {useMemo} from 'react';
-import {View, Text, StyleSheet, ScrollView} from 'react-native';
-import {NativeStackNavigationProp} from '@react-navigation/native-stack';
-import {RootStackParamList} from '../navigation/AppNavigator';
-import {useTheme} from '../context/ThemeContext';
-import AmbientBackground from '../components/AmbientBackground';
-import {Group, Row, tileColors} from '../components/IosList';
-import {ContactlessWave} from '../components/AppIcons';
-import type {AppColors} from '../theme';
-
-type Props = {
+import React from 'react';
+import { View, Text, ScrollView, Linking, Alert } from 'react-native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation/AppNavigator';
+import { useTheme } from '../context/ThemeContext';
+import { APP_IDENTITY, CLUSTER } from '../config/solana';
+import DetailIcon from '../components/DetailIcon';
+import BrandLogo from '../components/BrandLogo';
+import { ChoiceRow } from '../components/ReferenceUI';
+const VERSION = require('../../package.json').version as string;
+export default function AboutScreen({
+  navigation,
+}: {
   navigation: NativeStackNavigationProp<RootStackParamList, 'AboutTapPay'>;
-};
-
-export default function AboutScreen(_props: Props) {
-  const {colors} = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
-
-  return (
-    <View style={styles.container}>
-      <AmbientBackground />
-      <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <View style={styles.icon}>
-          <ContactlessWave size={44} color="#FFFFFF" />
-        </View>
-        <Text style={styles.name}>TapPay</Text>
-        <Text style={styles.version}>Version 0.0.1</Text>
-        <Text style={styles.tagline}>Tap to pay. Search to send. Powered by Monad.</Text>
-      </View>
-
-      <Group title="Features">
-        <Row
-          icon={{bg: tileColors.blue, glyph: '◉'}}
-          title="Contactless Tap to Pay"
-          subtitle="Send crypto by tapping phones over NFC"
-          chevron={false}
-        />
-        <Row
-          icon={{bg: tileColors.green, glyph: '@'}}
-          title="Username Pay"
-          subtitle="Pay human-readable TapPay handles"
-          chevron={false}
-        />
-        <Row
-          icon={{bg: tileColors.red, glyph: '⚿'}}
-          title="Hardware Keystore"
-          subtitle="Keys are protected by your phone's secure hardware"
-          chevron={false}
-        />
-        <Row
-          icon={{bg: tileColors.purple, glyph: '⚡'}}
-          title="Monad Speed"
-          subtitle="Sub-second finality, parallel EVM execution"
-          chevron={false}
-        />
-      </Group>
-
-      <Group title="Security">
-        <Row title="Key Storage" value="Android Keystore" />
-        <Row title="Authentication" value="Biometric / Passcode" />
-        <Row title="Encryption" value="AES-GCM 256" />
-        <Row title="Data Policy" value="Keys stay on device" />
-      </Group>
-
-      <Text style={styles.footer}>TapPay · Open-source contactless payments{'\n'}Built for the Monad ecosystem</Text>
-      </ScrollView>
-    </View>
+}) {
+  const { colors } = useTheme();
+  const row = (
+    title: string,
+    subtitle: string,
+    icon: React.ComponentProps<typeof DetailIcon>['name'],
+    onPress: () => void,
+  ) => (
+    <ChoiceRow
+      key={title}
+      title={title}
+      subtitle={subtitle}
+      icon={<DetailIcon name={icon} color={colors.text} />}
+      onPress={onPress}
+    />
   );
-}
-
-function createStyles(c: AppColors) {
-  return StyleSheet.create({
-    container: {flex: 1, backgroundColor: c.background},
-    content: {padding: 20, paddingBottom: 48},
-    header: {alignItems: 'center', paddingVertical: 12, gap: 4},
-    icon: {width: 88, height: 88, borderRadius: 20, backgroundColor: '#0A84FF', alignItems: 'center', justifyContent: 'center', marginBottom: 10},
-    name: {fontSize: 26, fontWeight: '700', color: c.text},
-    version: {fontSize: 15, color: c.textMuted},
-    tagline: {fontSize: 14, color: c.textMuted, textAlign: 'center', marginTop: 8, maxWidth: 260, lineHeight: 20},
-    footer: {fontSize: 12, color: c.textSubtle, textAlign: 'center', marginTop: 28, lineHeight: 18},
-  });
+  const info = (page: 'terms' | 'updates' | 'releases' | 'market') =>
+    navigation.navigate('AppInfo', { page });
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={{ padding: 20, flexGrow: 1, paddingBottom: 24 }}
+    >
+      <View
+        style={{
+          alignItems: 'center',
+          paddingTop: 30,
+          paddingBottom: 34,
+          gap: 20,
+        }}
+      >
+        <BrandLogo size={54} showWordmark color={colors.text} />
+        <Text
+          style={{
+            fontSize: 12,
+            color: colors.textMuted,
+            backgroundColor: colors.surfaceSolidElevated,
+            borderRadius: 20,
+            paddingHorizontal: 16,
+            paddingVertical: 8,
+          }}
+        >
+          Version {VERSION}
+        </Text>
+        <Text
+          style={{ fontSize: 14, color: colors.textMuted, textAlign: 'center' }}
+        >
+          Fast, contactless payments on Solana.
+        </Text>
+      </View>
+      <View
+        style={{
+          backgroundColor: colors.surfaceSolidElevated,
+          borderRadius: 24,
+          overflow: 'hidden',
+        }}
+      >
+        {row(
+          'Website',
+          APP_IDENTITY.uri.replace('https://', ''),
+          'globe',
+          () =>
+            void Linking.openURL(APP_IDENTITY.uri).catch(() =>
+              Alert.alert('Website unavailable', 'Please try again.'),
+            ),
+        )}
+        {row('What’s New', 'Release notes', 'sparkle', () => info('releases'))}
+        {row('Check for Updates', 'View installed version', 'refresh', () =>
+          info('updates'),
+        )}
+      </View>
+      <View
+        style={{
+          backgroundColor: colors.surfaceSolidElevated,
+          borderRadius: 24,
+          overflow: 'hidden',
+          marginTop: 16,
+        }}
+      >
+        {row('Market Data', 'Live rates', 'market', () => info('market'))}
+        {row(
+          'Network',
+          `Solana ${CLUSTER === 'mainnet-beta' ? 'Mainnet' : 'Devnet'}`,
+          'network',
+          () => navigation.navigate('NetworkInfo'),
+        )}
+        {row('Terms & Conditions', 'Using TapPay', 'document', () =>
+          info('terms'),
+        )}
+      </View>
+      <View style={{ flexGrow: 1, minHeight: 40 }} />
+      <Text
+        style={{ textAlign: 'center', color: colors.textSubtle, fontSize: 13 }}
+      >
+        © {new Date().getFullYear()} TapPay
+      </Text>
+    </ScrollView>
+  );
 }

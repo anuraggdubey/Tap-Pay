@@ -14,7 +14,7 @@ import type {AppColors} from '../theme';
 export function LargeTitle({children}: {children: string}) {
   const {colors} = useTheme();
   return (
-    <Text style={{fontSize: 34, fontWeight: '700', color: colors.text, letterSpacing: 0.4, marginBottom: 6}}>
+    <Text style={{fontSize: 30, fontWeight: '700', color: colors.text, letterSpacing: 0.4, marginBottom: 6}}>
       {children}
     </Text>
   );
@@ -168,10 +168,10 @@ function createStyles(c: AppColors) {
     footer: {fontSize: 13, color: c.textMuted, marginHorizontal: 16, marginTop: 7, lineHeight: 18},
     row: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 11, minHeight: 48},
     tile: {width: 30, height: 30, borderRadius: 9, borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)', alignItems: 'center', justifyContent: 'center'},
-    glyph: {fontSize: 16, color: '#FFFFFF', fontWeight: '600'},
-    title: {fontSize: 17, color: c.text},
+    glyph: {fontSize: 14, color: '#FFFFFF', fontWeight: '600'},
+    title: {fontSize: 15, color: c.text},
     subtitle: {fontSize: 13, color: c.textMuted, marginTop: 1},
-    value: {fontSize: 17, color: c.textMuted, maxWidth: '55%'},
-    chevron: {fontSize: 22, color: c.textSubtle, marginLeft: -2},
+    value: {fontSize: 15, color: c.textMuted, maxWidth: '55%'},
+    chevron: {fontSize: 19, color: c.textSubtle, marginLeft: -2},
   });
 }

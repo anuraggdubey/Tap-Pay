@@ -14,7 +14,7 @@ export const StatsCarousel: React.FC = () => {
             </div>
             <div className="stat-card-body">
               <div className="stat-figure">01</div>
-              <h3 className="stat-title">Winner — Monad India Blitz V4 Hackathon</h3>
+              <h3 className="stat-title">Built for Seeker</h3>
             </div>
             <div className="stat-foot stat-foot-mono">JUDGED · ON-CHAIN DEMO</div>
           </article>
@@ -26,7 +26,7 @@ export const StatsCarousel: React.FC = () => {
             </div>
             <div className="stat-card-body">
               <div className="stat-figure stat-figure-xl">~1.0<span className="stat-unit">s</span></div>
-              <h3 className="stat-title">Sub-second contactless transactions, settled across chains.</h3>
+              <h3 className="stat-title">Contactless payments on Solana, priced with CoinGecko.</h3>
             </div>
             <div className="stat-foot stat-icons">
               <Smartphone size={18} strokeWidth={1.6} />
@@ -43,7 +43,7 @@ export const StatsCarousel: React.FC = () => {
             </div>
             <div className="stat-card-body">
               <div className="stat-figure">100<span className="stat-unit">%</span></div>
-              <h3 className="stat-title">Non-custodial. Keys sealed in the Android Keystore.</h3>
+              <h3 className="stat-title">Non-custodial. Keys stay with your Solana wallet.</h3>
             </div>
             <div className="stat-gauge">
               <div className="stat-gauge-ring">100%</div>
@@ -61,7 +61,7 @@ export const StatsCarousel: React.FC = () => {
             </div>
             <div className="stat-card-body">
               <h3 className="stat-title stat-title-lg">Atomic contactless payments</h3>
-              <p className="stat-sub-mono">Direct settlement on TapPayLedger.sol</p>
+              <p className="stat-sub-mono">Settle in USDC on Solana</p>
             </div>
             <div className="stat-feed">
               <div className="stat-feed-row">
@@ -69,7 +69,7 @@ export const StatsCarousel: React.FC = () => {
                 <span className="stat-feed-tag is-signal">Settled</span>
               </div>
               <div className="stat-feed-row">
-                <span className="stat-feed-party stat-feed-mono">0x1406… <ArrowRight size={11} /> 0xEebB…</span>
+                <span className="stat-feed-party stat-feed-mono">7xKX… <ArrowRight size={11} /> 4fYh…</span>
                 <span className="stat-feed-tag">~1s</span>
               </div>
             </div>

@@ -1,237 +1,246 @@
-/**
- * Passkey recovery: link, recover and remove. See docs/PASSKEY_RECOVERY.md.
- *
- * The wallet key stays device-generated and Keystore-held. A passkey only unlocks an
- * encrypted copy of the recovery phrase (or raw key). This module never logs, displays or
- * copies a secret, and returns it only to the caller that must import it.
- */
-
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {ethers} from 'ethers';
-import {isPasskeyRecoveryConfigured} from '../../config/passkey';
-import {hasWallet, signMessage} from '../wallet';
-import {isPrivateKeyHex, isValidRecoveryPhrase, normalizeMnemonic, walletFromRecoveryPhrase} from '../../utils/recovery';
+import { supabase } from '../../config/supabase';
+import { CLUSTER } from '../../config/solana';
+import { PASSKEY_RP_ID } from '../../config/passkey';
+import { readLocalWallet } from '../localWalletStore';
 import {
-  PasskeyRecoveryError,
-  RecoverySecret,
-  blobDigest,
-  decryptRecovery,
+  getWalletSession,
+  openAdditionalLocalWallet,
+  signMessage,
+} from '../wallet';
+import {
   encryptRecovery,
+  decryptRecovery,
+  blobDigest,
+  type RecoveryBlob,
 } from './crypto';
-import {buildPasskeyProofMessage} from './message';
-import {nativePasskeyProvider, PasskeyProvider} from './provider';
-import {PasskeyRecoveryApi, supabasePasskeyApi} from './api';
+import { createRecoveryPasskey, getRecoveryPasskey } from './provider';
+import { recoveryProofMessage, type RecoveryProof } from './proof';
 
-export {PasskeyRecoveryError} from './crypto';
-export type {PasskeyRecoveryErrorCode, RecoverySecret} from './crypto';
-
-const STATUS_KEY = '@tappay_passkey_recovery';
-
-export type PasskeyStatus = {linked: boolean; credentialId?: string; updatedAt?: string};
-
-export type Deps = {
-  provider: PasskeyProvider;
-  api: PasskeyRecoveryApi;
-  /** Wallet signature over a proof message. Prompts for device authentication. */
-  sign: (message: string) => Promise<string | null>;
-  walletExists: () => Promise<boolean>;
-  now: () => Date;
-};
-
-export function defaultDeps(): Deps {
-  return {
-    provider: nativePasskeyProvider,
-    api: supabasePasskeyApi,
-    sign: message => signMessage(message, 'Confirm to update passkey recovery'),
-    walletExists: hasWallet,
-    now: () => new Date(),
-  };
+export interface PasskeyStatus {
+  linked: boolean;
+  deviceBackup?: boolean;
+  syncError?: string;
+  credentialId?: string;
+  updatedAt?: string;
 }
-
-/** The address a secret controls, or null if it is not a valid phrase / key. */
-export function addressOfSecret(secret: RecoverySecret): string | null {
-  try {
-    if (secret.t === 'phrase') {
-      const phrase = normalizeMnemonic(secret.v);
-      return isValidRecoveryPhrase(phrase) ? walletFromRecoveryPhrase(phrase).address : null;
-    }
-    return isPrivateKeyHex(secret.v) ? ethers.computeAddress(secret.v) : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Local passkey link status. When `walletAddress` is given, a status recorded for a different
- * wallet is reported as not linked: the server blob belongs to that other wallet, so this
- * wallet is NOT recoverable with the passkey (#126).
- */
-export async function getPasskeyStatus(walletAddress?: string | null): Promise<PasskeyStatus> {
-  try {
-    const raw = await AsyncStorage.getItem(STATUS_KEY);
-    if (!raw) {
-      return {linked: false};
-    }
-    const parsed = JSON.parse(raw);
-    if (typeof parsed?.credentialId !== 'string') {
-      return {linked: false};
-    }
-    if (
-      walletAddress &&
-      typeof parsed.walletAddress === 'string' &&
-      parsed.walletAddress.toLowerCase() !== walletAddress.toLowerCase()
-    ) {
-      return {linked: false};
-    }
-    return {linked: true, credentialId: parsed.credentialId, updatedAt: parsed.updatedAt};
-  } catch {
-    return {linked: false};
-  }
-}
-
-async function setStatus(status: {credentialId: string; updatedAt: string; walletAddress: string} | null) {
-  if (!status) {
-    await AsyncStorage.removeItem(STATUS_KEY);
-    return;
-  }
-  await AsyncStorage.setItem(STATUS_KEY, JSON.stringify(status));
-}
-
-/** Local status must never outlive the wallet (reset / restore). */
-export async function clearPasskeyStatus() {
-  await AsyncStorage.removeItem(STATUS_KEY).catch(() => {});
-}
-
-/**
- * Link a passkey to the existing device wallet.
- * `secret` must be the wallet's own recovery phrase / key (loaded by the caller after device
- * authentication) and `walletAddress` its address.
- */
-export async function linkPasskey(
-  secret: RecoverySecret,
-  walletAddress: string,
-  deps: Deps = defaultDeps(),
+const statusKey = (address: string) =>
+  `@tappay_recovery_v2:${CLUSTER}:${address}`;
+export async function getPasskeyStatus(
+  address: string,
 ): Promise<PasskeyStatus> {
-  if (!isPasskeyRecoveryConfigured()) {
-    throw new PasskeyRecoveryError('NOT_CONFIGURED', 'Passkey recovery is not available yet.');
-  }
-  if (!(await deps.walletExists())) {
-    throw new PasskeyRecoveryError('NO_WALLET', 'Create or restore a wallet first.');
-  }
-  const derived = addressOfSecret(secret);
-  if (!derived || derived.toLowerCase() !== walletAddress.toLowerCase()) {
-    throw new PasskeyRecoveryError('INVALID_SECRET', 'The wallet secret is not valid.');
-  }
-  if (!deps.provider.isSupported()) {
-    throw new PasskeyRecoveryError('UNSUPPORTED', 'This phone does not support passkeys.');
-  }
-
-  const {credentialId, prfOutput} = await deps.provider.create();
-  try {
-    const blob = encryptRecovery({secret, prfOutput, credentialId, walletAddress});
-    const issuedAt = deps.now().toISOString();
-    const digest = blobDigest(blob);
-    const signature = await deps.sign(
-      buildPasskeyProofMessage({action: 'put', credentialId, walletAddress, digest, issuedAt}),
-    );
-    if (!signature) {
-      throw new PasskeyRecoveryError('AUTH_FAILED', 'Authentication was cancelled.');
-    }
-    await deps.api.put({
-      action: 'put',
-      credentialId,
-      walletAddress: walletAddress.toLowerCase(),
-      digest,
-      issuedAt,
-      signature,
-      blob,
-    });
-    await setStatus({credentialId, updatedAt: issuedAt, walletAddress: walletAddress.toLowerCase()});
-    return {linked: true, credentialId, updatedAt: issuedAt};
-  } finally {
-    prfOutput.fill(0);
-  }
+  const value = await AsyncStorage.getItem(statusKey(address));
+  return value ? JSON.parse(value) : { linked: false };
 }
-
-/**
- * Recover a wallet secret with a passkey on a phone that has no wallet. Returns the secret
- * and its address; the caller imports it through the normal Keystore import path.
- */
-export async function recoverWithPasskey(
-  deps: Deps = defaultDeps(),
-): Promise<{secret: RecoverySecret; address: string; credentialId: string}> {
-  if (!isPasskeyRecoveryConfigured()) {
-    throw new PasskeyRecoveryError('NOT_CONFIGURED', 'Passkey recovery is not available yet.');
-  }
-  if (await deps.walletExists()) {
-    throw new PasskeyRecoveryError('WALLET_EXISTS', 'This phone already has a wallet.');
-  }
-  if (!deps.provider.isSupported()) {
-    throw new PasskeyRecoveryError('UNSUPPORTED', 'This phone does not support passkeys.');
-  }
-
-  const {credentialId, prfOutput} = await deps.provider.get();
-  try {
-    const stored = await deps.api.get(credentialId);
-    const secret = decryptRecovery({
-      blob: {version: stored.version, ciphertext: stored.ciphertext, nonce: stored.nonce},
-      prfOutput,
-      credentialId,
-      walletAddress: stored.walletAddress,
-    });
-    const address = addressOfSecret(secret);
-    if (!address || address.toLowerCase() !== stored.walletAddress.toLowerCase()) {
-      throw new PasskeyRecoveryError('DECRYPT_FAILED', 'Could not unlock the recovery data.');
-    }
-    await setStatus({
-      credentialId,
-      updatedAt: stored.updatedAt ?? deps.now().toISOString(),
-      walletAddress: stored.walletAddress.toLowerCase(),
-    });
-    return {secret, address, credentialId};
-  } finally {
-    prfOutput.fill(0);
-  }
-}
-
-/** Remove passkey recovery (deletes the stored blob). Requires device authentication. */
-export async function removePasskey(
-  walletAddress: string,
-  deps: Deps = defaultDeps(),
-): Promise<PasskeyStatus> {
-  const status = await getPasskeyStatus(walletAddress);
-  if (!status.linked || !status.credentialId) {
-    return {linked: false};
-  }
-  const issuedAt = deps.now().toISOString();
-  const signature = await deps.sign(
-    buildPasskeyProofMessage({
-      action: 'delete',
-      credentialId: status.credentialId,
-      walletAddress,
-      digest: '-',
-      issuedAt,
-    }),
-  );
-  if (!signature) {
-    throw new PasskeyRecoveryError('AUTH_FAILED', 'Authentication was cancelled.');
-  }
-  await deps.api.remove({
-    action: 'delete',
-    credentialId: status.credentialId,
-    walletAddress: walletAddress.toLowerCase(),
-    digest: '-',
-    issuedAt,
-    signature,
+async function api(
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const { data, error } = await supabase.functions.invoke('passkey-recovery', {
+    body,
   });
-  await setStatus(null);
-  return {linked: false};
-}
-
-/** Friendly text for any failure. Never includes secrets. */
-export function passkeyErrorMessage(error: unknown): string {
-  if (error instanceof PasskeyRecoveryError) {
-    return error.message;
+  if (error) {
+    let message = 'Recovery service unavailable';
+    try {
+      message = (await error.context?.json())?.error || message;
+    } catch {
+      /* Generic error only. */
+    }
+    const failure = new Error(message) as Error & { status?: number };
+    failure.status = error.context?.status;
+    throw failure;
   }
-  return 'Something went wrong. Please try again.';
+  return data;
+}
+async function updateBackup(
+  action: 'put' | 'delete',
+  address: string,
+  credentialId: string,
+  blob?: RecoveryBlob,
+): Promise<void> {
+  if (
+    getWalletSession()?.kind !== 'embedded' ||
+    getWalletSession()?.address !== address
+  )
+    throw new Error('Unlock this TapPay wallet first');
+  const response = await api({
+    action: 'challenge',
+    requestedAction: action,
+    credentialId,
+    walletAddress: address,
+    cluster: CLUSTER,
+    ...(blob ? { blob } : {}),
+  });
+  const proof = response.proof as RecoveryProof;
+  if (
+    !proof ||
+    proof.action !== action ||
+    proof.walletAddress !== address ||
+    proof.credentialId !== credentialId ||
+    proof.cluster !== CLUSTER ||
+    proof.digest !== (blob ? blobDigest(blob) : 'delete') ||
+    Date.parse(proof.expiresAt) <= Date.now() ||
+    Date.parse(proof.expiresAt) > Date.now() + 310000 ||
+    response.message !== recoveryProofMessage(proof)
+  )
+    throw new Error('Invalid recovery ownership challenge');
+  const signature = await signMessage(response.message as string, address);
+  if (getWalletSession()?.address !== address)
+    throw new Error('Wallet changed during recovery setup');
+  await api({ action: 'prove', nonce: proof.nonce, signature });
+}
+type StoredRecovery = {
+  walletAddress: string;
+  rpId: string;
+  cluster: string;
+  blob: RecoveryBlob;
+};
+const deviceBackupKey = (credentialId: string) =>
+  `@tappay_passkey_blob_v2:${CLUSTER}:${credentialId}`;
+async function rememberBackup(credentialId: string, stored: StoredRecovery) {
+  // This is PRF-encrypted ciphertext, never a phrase or private key.
+  await AsyncStorage.setItem(
+    deviceBackupKey(credentialId),
+    JSON.stringify(stored),
+  );
+}
+function verifiedSecret(
+  stored: StoredRecovery,
+  credential: { credentialId: string; prf: Uint8Array },
+) {
+  if (
+    !stored ||
+    typeof stored.walletAddress !== 'string' ||
+    stored.rpId !== PASSKEY_RP_ID ||
+    (stored.cluster && stored.cluster !== CLUSTER)
+  )
+    throw new Error('Invalid recovery backup');
+  return decryptRecovery(
+    stored.blob,
+    credential.prf,
+    credential.credentialId,
+    stored.walletAddress,
+  );
+}
+export async function linkPasskeyBackup(): Promise<PasskeyStatus> {
+  const owner = getWalletSession();
+  if (owner?.kind !== 'embedded')
+    throw new Error(
+      'Passkey backup is available for wallets created or imported into TapPay',
+    );
+  const wallet = await readLocalWallet(
+    'Authenticate to back up this wallet',
+    owner.address,
+  );
+  const prior = await getPasskeyStatus(owner.address);
+  const credential = prior.credentialId
+    ? await getRecoveryPasskey(prior.credentialId)
+    : await createRecoveryPasskey(owner.address);
+  try {
+    if (getWalletSession()?.address !== owner.address)
+      throw new Error('Wallet changed');
+    const blob = encryptRecovery(
+      wallet.secret,
+      credential.prf,
+      credential.credentialId,
+      owner.address,
+    );
+    const local: StoredRecovery = {
+      walletAddress: owner.address,
+      rpId: PASSKEY_RP_ID,
+      cluster: CLUSTER,
+      blob,
+    };
+    verifiedSecret(local, credential);
+    await rememberBackup(credential.credentialId, local);
+    const status: PasskeyStatus = {
+      linked: false,
+      deviceBackup: true,
+      credentialId: credential.credentialId,
+      updatedAt: new Date().toISOString(),
+    };
+    await AsyncStorage.setItem(
+      statusKey(owner.address),
+      JSON.stringify(status),
+    );
+    try {
+      await updateBackup('put', owner.address, credential.credentialId, blob);
+      const stored = (await api({
+        action: 'get',
+        credentialId: credential.credentialId,
+      })) as unknown as StoredRecovery;
+      if (stored.walletAddress !== owner.address)
+        throw new Error('Backup verification failed');
+      verifiedSecret(stored, credential);
+      status.linked = true;
+    } catch {
+      status.syncError =
+        'Saved on this phone only. Online recovery is not verified yet. Retry before reinstalling; keep your recovery phrase.';
+    }
+    await AsyncStorage.setItem(
+      statusKey(owner.address),
+      JSON.stringify(status),
+    );
+    return status;
+  } finally {
+    credential.prf.fill(0);
+  }
+}
+export async function recoverWithPasskey(): Promise<void> {
+  if (getWalletSession()) throw new Error('Log out before recovering a wallet');
+  const credential = await getRecoveryPasskey();
+  try {
+    const cached = await AsyncStorage.getItem(
+      deviceBackupKey(credential.credentialId),
+    );
+    let stored: StoredRecovery;
+    let cloudVerified = false;
+    if (cached) stored = JSON.parse(cached);
+    else {
+      try {
+        stored = (await api({
+          action: 'get',
+          credentialId: credential.credentialId,
+        })) as unknown as StoredRecovery;
+        cloudVerified = true;
+      } catch (error) {
+        if (
+          (error as Error & { status?: number }).status === 404 ||
+          (error as Error).message === 'Recovery backup unavailable'
+        ) {
+          throw new Error(
+            'This saved passkey has no encrypted wallet backup available. If you reinstalled TapPay, import this wallet’s recovery phrase or private key, then set up and verify its passkey backup again. No other wallet was opened or changed.',
+          );
+        }
+        throw error;
+      }
+    }
+    const secret = verifiedSecret(stored, credential);
+    // The decrypted address is bound to the selected credential by AES-GCM AAD.
+    // Other saved accounts keep their own protected entries and history.
+    await openAdditionalLocalWallet(secret, stored.walletAddress);
+    await rememberBackup(credential.credentialId, {
+      ...stored,
+      cluster: CLUSTER,
+    });
+    const prior = await getPasskeyStatus(stored.walletAddress);
+    await AsyncStorage.setItem(
+      statusKey(stored.walletAddress),
+      JSON.stringify({
+        linked: cloudVerified || prior.linked,
+        deviceBackup: true,
+        credentialId: credential.credentialId,
+        updatedAt: new Date().toISOString(),
+      }),
+    );
+  } finally {
+    credential.prf.fill(0);
+  }
+}
+export async function removePasskeyBackup(address: string): Promise<void> {
+  const status = await getPasskeyStatus(address);
+  if (!status.credentialId)
+    throw new Error('No recovery credential is linked on this device');
+  await updateBackup('delete', address, status.credentialId);
+  await AsyncStorage.removeItem(deviceBackupKey(status.credentialId));
+  await AsyncStorage.removeItem(statusKey(address));
 }

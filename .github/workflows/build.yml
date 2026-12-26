@@ -8,45 +8,21 @@ name: Build TapPay APK
 #    the `release-signing` environment (required reviewers, secrets scoped to it), checks out no
 #    code and runs only apksigner on the unsigned APK built by this workflow run.
 #  - Passwords reach apksigner through step-level env (`--ks-pass env:...`), never $GITHUB_ENV.
-# See docs/RELEASE_SIGNING.md.
+# See README.md, Release builds.
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/solana-coingecko]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [main, codex/solana-coingecko]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  # ── Contracts: Compile & Test (fast gate) ──
-  contracts:
-    name: Contract Tests
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Set up Node.js 22
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-          cache: 'npm'
-
-      - name: Install npm dependencies
-        run: npm ci
-
-      - name: Compile Solidity contracts
-        run: npx hardhat compile
-
-      - name: Run Hardhat tests
-        run: npx hardhat test
-
-  # ── Jest: Unit Tests (fast gate) ──
+  # Mobile payment tests gate native compilation.
   jest:
     name: Jest Unit Tests
     runs-on: ubuntu-latest
@@ -55,33 +31,33 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Set up Node.js 22
+      - name: Set up Node.js 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'npm'
 
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Run Jest tests
-        run: npm test
+      - name: Validate Solana application
+        run: npm run typecheck && npm test && npm run test:protocol && npm run check:chain
 
   # ── Android: Build the unsigned release APK (depends on all tests passing) ──
   # This job runs npm and Gradle code, so it never receives the release key.
   build:
     name: Build Release APK
     runs-on: ubuntu-latest
-    needs: [contracts, jest]
+    needs: [jest]
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Set up Node.js 22
+      - name: Set up Node.js 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'npm'
 
       - name: Set up JDK 17
@@ -121,6 +97,7 @@ jobs:
         env:
           URL_VAR: ${{ vars.TAPPAY_SUPABASE_URL }}
           KEY_VAR: ${{ vars.TAPPAY_SUPABASE_ANON_KEY }}
+          PRICE_URL_VAR: ${{ vars.PRICE_PROXY_URL }}
           IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
         run: |
           if [ -n "$URL_VAR" ] && [ -n "$KEY_VAR" ]; then
@@ -133,6 +110,9 @@ jobs:
             URL="https://supabase-not-configured.invalid"; KEY="ci-placeholder"
           fi
           {
+            echo "SOLANA_CLUSTER=devnet"
+            echo "SOLANA_RPC_URL=https://api.devnet.solana.com"
+            echo "PRICE_PROXY_URL=${PRICE_URL_VAR:-https://gateway-not-configured.invalid}"
             echo "TAPPAY_SUPABASE_URL=$URL"
             echo "TAPPAY_SUPABASE_ANON_KEY=$KEY"
           } >> "$GITHUB_ENV"

@@ -44,7 +44,7 @@ const InteractivePhone: React.FC<PhoneProps> = ({ val, setVal, paid, onPay, isMo
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isMobile ? '14px' : '24px' }}>
             <span style={{ fontSize: '13px', color: '#A3A2B3' }}>‹ Back</span>
-            <span style={{ fontSize: '13px', fontWeight: 700, color: '#FFF' }}>Send MON</span>
+            <span style={{ fontSize: '13px', fontWeight: 700, color: '#FFF' }}>Send SOL</span>
             <span style={{ width: '20px' }} />
           </div>
 
@@ -67,7 +67,7 @@ const InteractivePhone: React.FC<PhoneProps> = ({ val, setVal, paid, onPay, isMo
                 marginTop: '4px',
               }}
             >
-              <span>Multi-Chain</span>
+              <span>Solana</span>
               <ChevronDown size={14} />
             </div>
           </div>
@@ -88,8 +88,8 @@ const InteractivePhone: React.FC<PhoneProps> = ({ val, setVal, paid, onPay, isMo
               }}
             >
               <Check size={24} style={{ margin: '0 auto 4px' }} />
-              <div style={{ fontSize: '14px', fontWeight: 700 }}>Sent {val} MON</div>
-              <div style={{ fontSize: '11px', opacity: 0.8 }}>Settled in seconds, on any chain</div>
+              <div style={{ fontSize: '14px', fontWeight: 700 }}>Sent {val} SOL</div>
+              <div style={{ fontSize: '11px', opacity: 0.8 }}>Wallet-approved payments on Solana</div>
             </div>
           ) : (
             <button
@@ -106,7 +106,7 @@ const InteractivePhone: React.FC<PhoneProps> = ({ val, setVal, paid, onPay, isMo
                 marginBottom: isMobile ? '12px' : '20px',
               }}
             >
-              Send {val} MON
+              Send {val} SOL
             </button>
           )}
 
@@ -201,7 +201,7 @@ export const CenterPhoneShowcase: React.FC = () => {
             >
               <div>
                 <span className="field-kicker" style={{ marginBottom: '18px', display: 'inline-flex' }}>Feature 01 · Yield</span>
-                <h3 className="showcase-card-title">Earn &amp; transact on a multi-chain balance.</h3>
+                <h3 className="showcase-card-title">Pay on Solana, priced with CoinGecko.</h3>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <Coins size={46} color="var(--accent-bright)" strokeWidth={1.5} className="phantom-floating" />
@@ -324,7 +324,7 @@ export const CenterPhoneShowcase: React.FC = () => {
               }}
             >
               <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#836EF9' }} />
-              <span>Interactive Multi-Chain Prototype</span>
+              <span>Interactive Solana Prototype</span>
             </div>
             <h2 style={{ fontSize: '28px', fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--text-dark)' }}>
               Touch &amp; Transact
@@ -359,7 +359,7 @@ export const CenterPhoneShowcase: React.FC = () => {
                 <span style={{ fontSize: '12px', opacity: 0.6 }}>01 / 04</span>
               </div>
               <h3 style={{ fontSize: '22px', fontWeight: 700, lineHeight: 1.25, margin: '14px 0' }}>
-                Earn &amp; Transact with Multi-Chain TapPay
+                Earn &amp; Transact with Solana TapPay
               </h3>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
                 <p style={{ fontSize: '13px', color: 'rgba(255,253,248,0.7)', maxWidth: '200px', lineHeight: 1.4 }}>
@@ -432,7 +432,7 @@ export const CenterPhoneShowcase: React.FC = () => {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <span style={{ fontSize: '11px', fontWeight: 800, color: '#EA580C', letterSpacing: '0.06em' }}>
-                  FEATURE 04 · ON-CHAIN IDENTITY
+                  FEATURE 04 · WALLET-VERIFIED IDENTITY
                 </span>
                 <span style={{ fontSize: '12px', color: '#6C628A' }}>04 / 04</span>
               </div>
@@ -441,7 +441,7 @@ export const CenterPhoneShowcase: React.FC = () => {
               </h3>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
                 <p style={{ fontSize: '13px', color: '#6C628A', maxWidth: '200px', lineHeight: 1.4 }}>
-                  No 0x hexadecimal addresses needed. Just send to @tag.
+                  No long account addresses needed. Just send to @tag.
                 </p>
                 <ArrowRightLeft size={42} color="#EA580C" strokeWidth={1.8} className="phantom-floating" />
               </div>

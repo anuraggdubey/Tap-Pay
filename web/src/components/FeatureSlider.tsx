@@ -113,7 +113,7 @@ export const FeatureSlider: React.FC = () => {
                     </div>
                     <span style={{ fontSize: '14px', fontWeight: 700 }}>@misbah</span>
                   </div>
-                  <span style={{ fontSize: '13px', fontWeight: 800, color: '#836EF9' }}>5.0 MON</span>
+                  <span style={{ fontSize: '13px', fontWeight: 800, color: '#836EF9' }}>5.0 SOL</span>
                 </div>
 
                 {tapStep === 'done' ? (
@@ -218,7 +218,7 @@ export const FeatureSlider: React.FC = () => {
                 <div style={{ textAlign: 'center', marginBottom: '14px' }}>
                   <div style={{ fontSize: '11px', color: 'var(--text-dark-subtle)', marginBottom: '2px' }}>TO @ADITYA</div>
                   <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--text-dark)' }}>
-                    {keypadAmount} <span style={{ fontSize: '16px', color: '#836EF9' }}>MON</span>
+                    {keypadAmount} <span style={{ fontSize: '16px', color: '#836EF9' }}>SOL</span>
                   </div>
                 </div>
 
@@ -254,7 +254,7 @@ export const FeatureSlider: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 3: Multi-Chain Settlement (Soft Sky Blue) */}
+          {/* Card 3: Solana Settlement (Soft Sky Blue) */}
           <div className="phantom-card-wrapper scroll-reveal scroll-delay-3" data-parallax="0.04">
             <div className="phantom-card-shadow-layer" style={{ background: 'var(--accent-wash)' }} />
             <div
@@ -285,7 +285,7 @@ export const FeatureSlider: React.FC = () => {
                     marginBottom: '20px',
                   }}
                 >
-                  Settled on any chain in seconds.
+                  Verified settlement on Solana.
                 </h3>
               </div>
 
@@ -307,7 +307,7 @@ export const FeatureSlider: React.FC = () => {
                   On-Chain Finality
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-dark-subtle)', marginBottom: '16px' }}>
-                  Chain ID: 143 · TapPayLedger.sol
+                  Solana devnet · TapPayLedger.sol
                 </div>
 
                 <div

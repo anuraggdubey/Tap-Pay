@@ -1,5 +1,5 @@
 /**
- * WalletCardStack — the home screen's fan of three wallet cards: AUSD, MON and Tap to Pay.
+ * WalletCardStack — the home screen's fan of three wallet cards: USDC, SOL and Tap to Pay.
  * One card sits in front and the other two peek out on each side. Tap a side card, or swipe
  * the stack left or right, and it slides to the front. Pure artwork drawn with
  * react-native-svg gradients (no image assets), same look in light and dark mode.
@@ -14,9 +14,9 @@ import {triggerHaptic} from '../utils/haptics';
 
 let uid = 0;
 
-export type CardKey = 'ausd' | 'mon' | 'tap';
-export const CARD_ORDER: CardKey[] = ['ausd', 'mon', 'tap'];
-const CARD_NAMES: Record<CardKey, string> = {ausd: 'AUSD card', mon: 'MON card', tap: 'Tap to Pay card'};
+export type CardKey = 'usdc' | 'sol' | 'tap';
+export const CARD_ORDER: CardKey[] = ['usdc', 'sol', 'tap'];
+const CARD_NAMES: Record<CardKey, string> = {usdc: 'USDC card', sol: 'SOL card', tap: 'Tap to Pay card'};
 
 type Face = {
   from: string;
@@ -26,8 +26,8 @@ type Face = {
 };
 
 const FACES: Record<CardKey, Face> = {
-  ausd: {from: '#1C2F86', mid: '#2563EB', to: '#3FC1F5', glow: 0.38},
-  mon: {from: '#2E1065', mid: '#6D28D9', to: '#C084FC', glow: 0.3},
+  usdc: {from: '#1C2F86', mid: '#2563EB', to: '#3FC1F5', glow: 0.38},
+  sol: {from: '#2E1065', mid: '#6D28D9', to: '#C084FC', glow: 0.3},
   tap: {from: '#1F1F24', mid: '#4B4B55', to: '#9C9CA8', glow: 0.32},
 };
 
@@ -65,16 +65,16 @@ type Props = {
   /** Shown on each card: @username or a short address. */
   holder: string;
   width: number;
-  /** Formatted balances shown on the AUSD and MON cards. */
-  ausd: string;
-  mon: string;
+  /** Formatted balances shown on the USDC and SOL cards. */
+  usdc: string;
+  sol: string;
   /** Hide the balances (the home screen's eye button). */
   hidden?: boolean;
   /** Called when a different card comes to the front. */
   onChange?: (card: CardKey) => void;
 };
 
-export default function WalletCardStack({holder, width, ausd, mon, hidden, onChange}: Props) {
+export default function WalletCardStack({holder, width, usdc, sol, hidden, onChange}: Props) {
   const [front, setFront] = useState(0);
   const [reduced, setReduced] = useState(false);
 
@@ -158,7 +158,7 @@ export default function WalletCardStack({holder, width, ausd, mon, hidden, onCha
     if (hidden) {
       return '••••';
     }
-    return key === 'ausd' ? `${ausd} AUSD` : `${mon} MON`;
+    return key === 'usdc' ? `${usdc} USDC` : `${sol} SOL`;
   };
 
   return (

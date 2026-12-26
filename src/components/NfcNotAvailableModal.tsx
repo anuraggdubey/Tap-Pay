@@ -43,7 +43,7 @@ export default function NfcNotAvailableModal({
           <View style={styles.alternativeCard}>
             <Text style={styles.altHeading}>Alternative Payment Mode:</Text>
             <Text style={styles.altBody}>
-              You can still send and receive payments instantly on Monad using @usernames or direct wallet addresses.
+              You can still send and receive payments instantly on Solana using @usernames or direct wallet addresses.
             </Text>
           </View>
 

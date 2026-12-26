@@ -1,0 +1,27 @@
+{
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "programId": "8XC7SEseRBVien2uGqvW8sEGLBW6FW5n3iQdqGTLNfwD",
+  "programDataAddress": "3dEdUyP1VNgCFMzoTUQN2Z3fpVU6KWHKxbR5Pk2nuy9M",
+  "upgradeAuthority": "5o4yk2Sw6Pazu2NvHFXPzPFw8cX1PWSFmyonmswrzGUo",
+  "lastDeploySlot": 531863711,
+  "elfSha256": "995f0aac659cd71427759b804b8eac8c1a0a69e954faeeeacadca19f4ddbfa90",
+  "sourceSha256": "1e2ef3353075fd6c871f0c7585601c2e528209857ea24b2f5f43ea2cfcbb8d8a",
+  "deployedAt": "2026-12-11T09:51:33.481Z",
+  "byteComparison": "exact ELF plus zero padding",
+  "deploymentOutput": "Program Id: 8XC7SEseRBVien2uGqvW8sEGLBW6FW5n3iQdqGTLNfwD\n\nSignature: 2mCXZm9A3iq4e11uhczTd5UFSpxd78gnypDKp87RXnr6PBc2D7gVqS11GG6UVS9M8EFLktGJHbJ64FHc2kPysQ9",
+  "idlMetadataAddress": "44UrtjrareV8zcHHXyJdLFbjqcWZCQEBVKwPaD5RVksE",
+  "idlComparison": "fetched canonical on-chain IDL exactly matches generated JSON",
+  "deployedSourceSha256": "944f818921b12b3c4b4848bd5bf1beace75e812300536f17aa924bb65ee71e0f",
+  "appIntegrationVerifiedAt": "2026-12-11T11:01:38.266Z",
+  "appIntegrationChecks": [
+    "compiled-program-tests",
+    "typecheck",
+    "protocol-and-idl-tests",
+    "jest",
+    "chain-removal",
+    "secret-scan",
+    "clippy",
+    "production-android-js-bundle"
+  ]
+}

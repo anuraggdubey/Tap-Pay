@@ -1,7 +1,14 @@
-/**
- * TapPay Global Configuration
- *
- * The APK is not publicly available yet — the website routes every
- * "Download" action to the /download "Multi-chain APK coming soon" page.
- */
-export const APK_COMING_SOON_PATH = '/download';
+import release from '../public/download/release.json';
+
+export const APK_DOWNLOAD_PATH = '/download/TapPay.apk';
+export const APK_RELEASE = release;
+export const DEMO_VIDEO_ID = 'c4rsZjnukCQ';
+export const DEMO_VIDEO_URL = `https://youtu.be/${DEMO_VIDEO_ID}`;
+export const PROGRAM_URL =
+  'https://explorer.solana.com/address/8XC7SEseRBVien2uGqvW8sEGLBW6FW5n3iQdqGTLNfwD?cluster=devnet';
+export const APP_SCREENS = {
+  home: '/screenshots/tappay-home.png',
+  account: '/screenshots/tappay-account.png',
+  review: '/screenshots/tappay-payment-review.png',
+  receipt: '/screenshots/tappay-receipt.png',
+};

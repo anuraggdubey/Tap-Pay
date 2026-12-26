@@ -636,6 +636,21 @@
 }
 
 /* Download split bar */
+.download-install {
+  margin-top: 32px;
+  max-width: 760px;
+  line-height: 1.65;
+}
+
+.download-install h2 { font-size: 22px; margin-bottom: 16px; }
+.download-install ol { padding-left: 24px; }
+.download-install li { margin-bottom: 10px; }
+.download-install p { margin-top: 16px; }
+.download-install details { margin-top: 20px; }
+.download-install summary { cursor: pointer; font-weight: 600; }
+.download-install code { overflow-wrap: anywhere; font-size: 12px; }
+.download-install a { text-decoration: underline; text-underline-offset: 3px; }
+
 .download-split-bar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

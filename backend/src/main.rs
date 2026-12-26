@@ -1,55 +1,25 @@
-use std::net::SocketAddr;
-use std::sync::Arc;
-
-use tracing::info;
-use tracing_subscriber::EnvFilter;
-
-use tappay_gateway::cache::EdgeCache;
-use tappay_gateway::config::GatewayConfig;
-use tappay_gateway::hub::PaymentHub;
-use tappay_gateway::indexer::spawn_monad_indexer;
-use tappay_gateway::metrics::GatewayMetrics;
-use tappay_gateway::relayer::RelayerPool;
-use tappay_gateway::routes::{build_router, AppState};
-
+use std::{net::SocketAddr, sync::Arc};
+use tappay_gateway::{
+    config::GatewayConfig,
+    routes::{build_router, AppState},
+};
 #[tokio::main]
 async fn main() {
+    dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("tappay_gateway=info,tower_http=info")),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
-
-    let config = GatewayConfig::from_env();
-    let metrics = Arc::new(GatewayMetrics::new());
-    let hub = Arc::new(PaymentHub::new(Arc::clone(&metrics)));
-    let cache = Arc::new(EdgeCache::new(&config, Arc::clone(&metrics)).await);
-    let relayer = Arc::new(RelayerPool::new(
-        config.monad_chain_id,
-        config.relayer_shard_addresses.clone(),
-        Arc::clone(&metrics),
-    ));
-
-    spawn_monad_indexer(config.clone(), Arc::clone(&hub), Arc::clone(&metrics));
-
-    let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
-    let app = build_router(AppState {
-        config,
-        hub,
-        cache,
-        relayer,
-        metrics,
-    });
-
-    info!(%addr, "TapPay Rust gateway listening");
-    let listener = tokio::net::TcpListener::bind(addr)
+    let config = GatewayConfig::from_env().expect("Invalid gateway configuration");
+    let port = config.port;
+    let state = Arc::new(AppState::new(config));
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
         .await
-        .expect("failed to bind TCP listener");
+        .expect("Gateway bind failed");
+    tracing::info!(port, "TapPay Solana gateway listening");
     axum::serve(
         listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
+        build_router(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .await
-    .expect("server exited with error");
+    .expect("Gateway stopped");
 }

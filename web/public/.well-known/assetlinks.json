@@ -1,1 +1,15 @@
-[]
+[
+  {
+    "relation": [
+      "delegate_permission/common.get_login_creds",
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "package_name": "com.tappay",
+      "namespace": "android_app",
+      "sha256_cert_fingerprints": [
+        "E5:D9:EE:77:2D:99:E0:58:33:80:B1:68:B8:ED:78:87:53:9C:AD:4D:85:45:79:6C:17:68:77:47:F9:06:AC:FF"
+      ]
+    }
+  }
+]

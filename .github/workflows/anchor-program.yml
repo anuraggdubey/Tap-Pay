@@ -1,0 +1,51 @@
+name: Anchor payment program
+on:
+  push:
+    branches: [main, codex/solana-coingecko]
+  pull_request:
+    branches: [main, codex/solana-coingecko]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: anchor-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  program:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy && rustup default 1.94.0
+      - name: Install pinned Anchor and Agave binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/solana-tools"
+          gh release download v1.2.2 --repo otter-sec/anchor --pattern anchor-1.2.2-x86_64-unknown-linux-gnu --dir "$RUNNER_TEMP/solana-tools"
+          gh release download v4.0.2 --repo anza-xyz/agave --pattern solana-release-x86_64-unknown-linux-gnu.tar.bz2 --dir "$RUNNER_TEMP/solana-tools"
+          cd "$RUNNER_TEMP/solana-tools"
+          echo 'e2c35a973bcfe476f3a89b120e99820f917229faf33d3e71f6625bd94199e741  anchor-1.2.2-x86_64-unknown-linux-gnu' | sha256sum --check
+          echo 'ec92ded45536d82c737b4df70404bbc052ec1711773ecb56a240c11d0d71937a  solana-release-x86_64-unknown-linux-gnu.tar.bz2' | sha256sum --check
+          mv anchor-1.2.2-x86_64-unknown-linux-gnu anchor
+          chmod +x anchor
+          tar -xjf solana-release-x86_64-unknown-linux-gnu.tar.bz2
+          echo "$RUNNER_TEMP/solana-tools" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/solana-tools/solana-release/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - name: Build and test compiled program (no deployment credentials)
+        run: |
+          cargo fmt --manifest-path onchain/Cargo.toml --check
+          cd onchain
+          anchor build --ignore-keys --tools-version v1.53 --arch v3 -- --jobs 2
+          cargo test --locked -j 2
+          cargo clippy --locked --all-targets -j 2 -- -D warnings
+      - name: Verify application instruction and receipt compatibility
+        run: npm run typecheck && npm run test:protocol && npm test && npm run check:secrets

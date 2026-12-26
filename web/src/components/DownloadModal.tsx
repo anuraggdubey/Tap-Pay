@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { X, Smartphone, ArrowUpRight } from 'lucide-react';
 import { stopSmoothScroll, startSmoothScroll } from '../motion/lenisStore';
+import { trackApkDownload } from '../lib/analytics';
 
 
 interface DownloadModalProps {
@@ -100,10 +101,10 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ isOpen, onClose })
             <Smartphone size={28} />
           </div>
           <h3 style={{ fontSize: '26px', fontWeight: 700, letterSpacing: '-0.02em', marginBottom: '6px' }}>
-            Multi-Chain APK Coming Soon
+            TapPay for Android
           </h3>
           <p style={{ color: 'var(--text-dark-muted)', fontSize: '15px', lineHeight: 1.55, maxWidth: '360px', margin: '0 auto' }}>
-            The TapPay APK is on the way. Soon you will make instant NFC tap-to-pay transactions across Monad, Stellar, Solana, Base and more.
+            Install the signed Android app. Pay on Solana devnet with CoinGecko prices in INR and USD.
           </p>
         </div>
 
@@ -133,14 +134,19 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ isOpen, onClose })
             }}
           >
             <Smartphone size={16} color="#10B981" />
-            <span>Android APK · Coming Soon</span>
+            <span>TapPay 1.0.3 · Devnet APK</span>
           </div>
           <p style={{ fontSize: '13px', color: 'var(--text-dark-muted)', lineHeight: 1.5, margin: 0 }}>
-            Android 10+ · NFC required · Multi-Chain
+            Android 7.0+ · NFC optional · Solana devnet
           </p>
         </div>
 
-        <Link to="/download" onClick={onClose}
+        <Link
+          to="/download"
+          onClick={() => {
+            trackApkDownload('download-modal');
+            onClose();
+          }}
           className="phantom-btn-pill"
           style={{
             width: '100%',
@@ -160,11 +166,11 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ isOpen, onClose })
             textDecoration: 'none',
           }}
         >
-          <span>Multi-Chain APK — Coming Soon</span>
+          <span>Get TapPay for Android</span>
           <ArrowUpRight size={18} />
         </Link>
         <a
-          href="https://x.com/tapxpay"
+          href="https://x.com/anuraggdubeyy"
           target="_blank"
           rel="noopener noreferrer"
           style={{
@@ -177,7 +183,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ isOpen, onClose })
             textUnderlineOffset: '3px',
           }}
         >
-          Follow @tapxpay
+          Follow @anuraggdubeyy
         </a>
       </div>
 

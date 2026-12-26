@@ -1,0 +1,55 @@
+{
+  "checkedAt": "2026-12-11T11:09:41.5825652Z",
+  "cluster": "devnet",
+  "apk": {
+    "path": ".scratchpad/tappay-devnet-review-fixed.apk",
+    "sha256": "0848bd5f3cd3d76785a6e994ffa70d3c6485c56de262041edc979bd955ae3217",
+    "signing": "Public development certificate, v2/v3; not production signing"
+  },
+  "verification": {
+    "verifiedAt": "2026-12-11T11:01:38.266Z",
+    "elfSha256": "995f0aac659cd71427759b804b8eac8c1a0a69e954faeeeacadca19f4ddbfa90",
+    "sourceSha256": "1e2ef3353075fd6c871f0c7585601c2e528209857ea24b2f5f43ea2cfcbb8d8a",
+    "checks": [
+      "compiled-program-tests",
+      "typecheck",
+      "protocol-and-idl-tests",
+      "jest",
+      "chain-removal",
+      "secret-scan",
+      "clippy",
+      "production-android-js-bundle"
+    ]
+  },
+  "device": "Android API 36 x86_64 emulator-5580",
+  "wallet": "Official Solana Mobile Fake Wallet; built-in seeded account for same-account reinstall recovery",
+  "paymentSignatures": [
+    "3cB4WBjXcAGazUS4ZpnugkScz7dwuTyrLSBRnNELXDqAWZjetWtGdQh3ZHLwjnbinpzEvKjbXq2h2aKumpJb2Syn",
+    "3MwcZDCCq4mX3hrVp6XT31TmgXPBHytJGGN6uu3BpDmkj46LbQWhDxMPuhh9bfZCHGHpkewZxNYSqbP3tAoptHiH"
+  ],
+  "receiptPersistence": "First payment reopened after force-stop/relaunch",
+  "freshInstallRecovery": {
+    "method": "Uninstall TapPay, reinstall identical APK, fresh MWA connect to same seeded wallet, open recovered History receipt",
+    "walletAddress": "43WGVuL7Gxp4fjLjs5oj3gv8NXfypmiDtuuN7GAwJdUS",
+    "signature": "3MwcZDCCq4mX3hrVp6XT31TmgXPBHytJGGN6uu3BpDmkj46LbQWhDxMPuhh9bfZCHGHpkewZxNYSqbP3tAoptHiH",
+    "amount": "0.001",
+    "asset": "SOL",
+    "passed": true
+  },
+  "hostedInrRequest": {
+    "checkedAt": "2026-12-11T11:04:24.671Z",
+    "gateway": "https://uedgoapztnatmathfzbf.supabase.co/functions/v1/market-gateway",
+    "updatedAt": 1796987053000,
+    "stale": false,
+    "usdcInr": "92.34",
+    "inr": "100",
+    "usdc": "1.082955"
+  },
+  "externalGates": [
+    "Two physical NFC/HCE phones and camera QR",
+    "Production MWA wallet/Seeker lifecycle acceptance",
+    "Protected production signing and owned-domain association",
+    "Independent security/dependency review"
+  ],
+  "report": "docs/NATIVE_ACCEPTANCE.md"
+}

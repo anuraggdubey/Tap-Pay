@@ -1,435 +1,392 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, BookOpen, ExternalLink } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BookOpen, Check } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
-import { DocsDemoVideo } from '../components/DemoVideoSection';
 import { Footer } from '../components/Footer';
-import '../styles/docs.css';
+import { DocsDemoVideo } from '../components/DemoVideoSection';
+import { APK_RELEASE, PROGRAM_URL } from '../config';
+import { trackApkDownload } from '../lib/analytics';
 
-const SECTIONS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'requirements', label: 'Requirements' },
-  { id: 'tap-pay', label: 'Tap Pay (NFC)' },
-  { id: 'receive-tap', label: 'Receive via tap' },
-  { id: 'username-pay', label: 'Username pay' },
-  { id: 'address-pay', label: 'Address pay' },
-  { id: 'tokens', label: 'Tokens & amounts' },
-  { id: 'security', label: 'Security' },
-  { id: 'network', label: 'Network' },
-  { id: 'contracts', label: 'Contracts' },
-  { id: 'testing', label: 'Get the app' },
-  { id: 'troubleshooting', label: 'Troubleshooting' },
-  { id: 'community', label: 'Updates & X' },
-] as const;
+const sections = [
+  { id: 'overview', label: 'Start here' },
+  { id: 'requirements', label: 'What you need' },
+  { id: 'wallets', label: 'Your wallet' },
+  { id: 'tap-pay', label: 'Tap, scan or send' },
+  { id: 'receive-tap', label: 'Receive a payment' },
+  { id: 'tokens', label: 'Tokens & prices' },
+  { id: 'security', label: 'Wallet & safety' },
+  { id: 'contracts', label: 'On-chain receipts' },
+  { id: 'troubleshooting', label: 'A little help' },
+];
 
 export default function DocsPage() {
-  const [activeId, setActiveId] = useState<string>('overview');
-
+  const [active, setActive] = useState('overview');
   useEffect(() => {
-    const ids = SECTIONS.map((s) => s.id);
-    const elements = ids.map((id) => document.getElementById(id)).filter(Boolean) as HTMLElement[];
-    if (!elements.length) return;
-
     const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-        if (visible[0]?.target.id) {
-          setActiveId(visible[0].target.id);
-        }
+      entries => {
+        const visible = entries.filter(entry => entry.isIntersecting);
+        if (visible[0]) setActive(visible[0].target.id);
       },
-      { rootMargin: '-20% 0px -55% 0px', threshold: [0, 0.25, 0.5] },
+      { rootMargin: '-15% 0px -65% 0px' },
     );
-
-    elements.forEach((el) => observer.observe(el));
+    sections.forEach(section => {
+      const element = document.getElementById(section.id);
+      if (element) observer.observe(element);
+    });
     return () => observer.disconnect();
   }, []);
-
   return (
-    <div className="docs-page">
+    <div className="site-page">
       <Navbar />
-
-      <div className="phantom-container docs-main">
-        <header className="docs-hero">
-          <div className="docs-hero-kicker">
-            <BookOpen size={14} strokeWidth={2.25} />
-            Product documentation
-          </div>
-          <h1>Everything you need to use TapPay</h1>
-          <p className="docs-hero-lede">
-            TapPay is a non-custodial multi-chain Android wallet (Monad, Stellar, Solana, Base and more). Send money with a physical NFC tap, search{' '}
-            <span className="docs-code">@username</span>, or pay a wallet address directly — secured by your phone's fingerprint, face or screen lock,
-            on-device signing, and fast settlement across supported chains.
-          </p>
-          <div className="docs-hero-cta-row">
-            <Link to="/#prerequisites" className="docs-btn docs-btn--primary">
-              View requirements
-              <ArrowUpRight size={16} />
-            </Link>
-            <Link to="/#watch-demo" className="docs-btn docs-btn--ghost">
-              Watch product film
-            </Link>
-          </div>
+      <main id="main" className="site-container guide-page">
+        <header className="guide-heading">
+          <span className="eyebrow">
+            <BookOpen size={14} /> THE TAPPAY GUIDE
+          </span>
+          <h1>Your first tap starts here.</h1>
+          <p>Set up your wallet. Make a payment. Find your answers.</p>
         </header>
-
-        <nav className="docs-mobile-nav" aria-label="Documentation sections">
-          {SECTIONS.map((s) => (
-            <a key={s.id} href={`#${s.id}`}>{s.label}</a>
-          ))}
-        </nav>
-
-        <div className="docs-layout">
-          <aside className="docs-sidebar" aria-label="On this page">
-            {SECTIONS.map((s) => (
-              <a
-                key={s.id}
-                href={`#${s.id}`}
-                className={`docs-nav-link${activeId === s.id ? ' is-active' : ''}`}
-              >
-                {s.label}
-              </a>
-            ))}
+        <div className="guide-layout">
+          <aside className="guide-sidebar">
+            <span className="eyebrow">ON THIS PAGE</span>
+            <nav aria-label="Guide sections">
+              {sections.map(section => (
+                <a
+                  key={section.id}
+                  className={active === section.id ? 'is-active' : ''}
+                  href={`#${section.id}`}
+                >
+                  {section.label}
+                </a>
+              ))}
+            </nav>
+            <Link
+              className="text-link"
+              to="/download"
+              onClick={() => trackApkDownload('docs-sidebar')}
+            >
+              Get the app <ArrowUpRight size={14} />
+            </Link>
           </aside>
-
-          <main className="docs-content">
-            <section id="overview" className="docs-section">
-              <h2>Overview</h2>
+          <div className="guide-content">
+            <section id="overview">
+              <span className="eyebrow">01 / THE ESSENTIALS</span>
+              <h2>Hello, TapPay.</h2>
               <p>
-                TapPay combines contactless NFC with human-readable payments on{' '}
-                <strong style={{ color: 'var(--text-dark)' }}>multiple chains — Monad, Stellar, Solana, Base and more</strong>. Your wallet key is created on your phone, stays in Android secure
-                storage, and every payment needs your fingerprint, face or screen lock. You back up a 12-word recovery phrase once.
+                TapPay is a native Android app for sending and receiving SOL and
+                USDC on Solana. Share a payment request by NFC or QR, or send to
+                a registered @username or wallet address. Review the details,
+                approve the payment, and keep the receipt.
               </p>
+              <div className="guide-notice">
+                <i className="status-dot" />
+                <p>
+                  <strong>You’re trying the devnet build.</strong> Version{' '}
+                  {APK_RELEASE.version} uses test funds. Devnet tokens have no
+                  monetary value, and mainnet payments are not enabled.
+                </p>
+              </div>
               <DocsDemoVideo />
-              <div className="docs-table-wrap">
-                <table className="docs-table">
+            </section>
+            <section id="requirements">
+              <span className="eyebrow">02 / BEFORE YOU BEGIN</span>
+              <h2>Just the basics.</h2>
+              <ul className="check-list">
+                <li>
+                  <Check size={17} /> Android {APK_RELEASE.minAndroid} or later,
+                  on Seeker or another Android phone.
+                </li>
+                <li>
+                  <Check size={17} /> An internet connection and devnet SOL for
+                  transaction fees.
+                </li>
+                <li>
+                  <Check size={17} /> A TapPay wallet or an MWA-compatible
+                  Android wallet supporting devnet.
+                </li>
+                <li>
+                  <Check size={17} /> For taps: two NFC-capable phones, with HCE
+                  on the receiver.
+                </li>
+              </ul>
+              <p>
+                NFC is optional. QR, username and address payments work without
+                it. This release targets Android; the website is a product
+                preview, not a payment terminal.
+              </p>
+              <Link
+                className="text-link"
+                to="/download"
+                onClick={() => trackApkDownload('docs-requirements')}
+              >
+                Download the signed APK <ArrowRight size={15} />
+              </Link>
+            </section>
+            <section id="wallets">
+              <span className="eyebrow">03 / MAKE IT YOURS</span>
+              <h2>Your wallet, your way.</h2>
+              <h3>Create or import in TapPay</h3>
+              <p>
+                Create a Solana wallet, or import an existing recovery phrase or
+                Solana private key inside the Android app. Check the derived
+                address before continuing. Your local wallet uses device
+                authentication for access and approval.
+              </p>
+              <h3>Connect an external wallet</h3>
+              <p>
+                Choose <strong>Import Wallet → Import External Wallet</strong>{' '}
+                to open an Android wallet through Mobile Wallet Adapter. Connect
+                externally before creating a local wallet; an existing local
+                wallet has its own unlock flow.
+              </p>
+              <p>
+                The external wallet manages its keys and signing. On an
+                emulator, you can use the official Fake Wallet with a stable
+                test account.
+              </p>
+            </section>
+            <section id="tap-pay">
+              <span className="eyebrow">04 / MAKE A PAYMENT</span>
+              <h2>A few ways to say paid.</h2>
+              <h3>With a tap</h3>
+              <ol>
+                <li>The recipient opens Receive and prepares a request.</li>
+                <li>
+                  The payer opens Tap Pay. Hold the phones backs together with
+                  NFC enabled.
+                </li>
+                <li>
+                  Once the request arrives, check the recipient, amount, asset,
+                  network and fee.
+                </li>
+                <li>
+                  Approve through your connected wallet or protected local
+                  wallet.
+                </li>
+              </ol>
+              <p>
+                NFC shares the request. Internet connectivity is still needed to
+                settle the payment on Solana. This is phone-to-phone payment,
+                not a bank card terminal integration.
+              </p>
+              <h3 id="username-pay">With a username or QR</h3>
+              <p>
+                Choose Send and select a QR, @username or address. A username
+                resolves to a registered Solana address. Verify the recipient
+                and payment details before approving. The native QR scanner
+                opens the same review flow.
+              </p>
+              <h3 id="address-pay">With an address</h3>
+              <p>
+                Paste a valid Solana address, choose SOL or USDC and enter an
+                amount. Check the address carefully. A verified receipt appears
+                after settlement.
+              </p>
+            </section>
+            <section id="receive-tap">
+              <span className="eyebrow">05 / ON THE RECEIVING END</span>
+              <h2>Make it easy to pay you.</h2>
+              <p>
+                Open Receive to share your personal payment QR or create an
+                amount-specific request. Choose SOL, USDC or an INR-priced
+                request. Keep the receiving screen open while another phone
+                reads the request over NFC, or share the QR instead.
+              </p>
+              <p>
+                Timed requests include network and expiry checks. The app
+                updates your activity when the payment is verified on-chain.
+              </p>
+            </section>
+            <section id="tokens">
+              <span className="eyebrow">06 / KNOW THE AMOUNT</span>
+              <h2>
+                Familiar prices.
+                <br />
+                Clear amounts.
+              </h2>
+              <div className="guide-table">
+                <table>
                   <thead>
                     <tr>
-                      <th>Mode</th>
-                      <th>Best for</th>
-                      <th>What happens</th>
+                      <th>Asset</th>
+                      <th>In this release</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
-                      <td><strong>Tap Pay (NFC)</strong></td>
-                      <td>In-person, two phones</td>
-                      <td>Sender advertises payment data over HCE; receiver reads it; sender signs and settles on-chain.</td>
+                      <td>SOL</td>
+                      <td>Native transfers and network fees on devnet.</td>
                     </tr>
                     <tr>
-                      <td><strong>Username pay</strong></td>
-                      <td>Remote / no tap</td>
-                      <td>Search <span className="docs-code">@username</span> → resolved to wallet → send MON or stablecoins.</td>
+                      <td>USDC</td>
+                      <td>
+                        Circle devnet USDC transfers and payment requests.
+                      </td>
                     </tr>
                     <tr>
-                      <td><strong>Address pay</strong></td>
-                      <td>Power users &amp; integrations</td>
-                      <td>Paste or scan a <span className="docs-code">0x…</span> address, pick token, confirm send.</td>
+                      <td>INR</td>
+                      <td>
+                        A pricing unit for requests, converted into a USDC
+                        amount.
+                      </td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-            </section>
-
-            <section id="requirements" className="docs-section">
-              <h2>Requirements</h2>
-              <p>Before installing TapPay, confirm your setup matches these constraints — NFC tap pay cannot run in a browser or on iOS.</p>
-              <div className="docs-card docs-card--mint">
-                <h3 style={{ marginTop: 0 }}>Device &amp; OS</h3>
-                <ul>
-                  <li><strong>Android 10+</strong> (target API 34). TapPay is Android-only.</li>
-                  <li><strong>NFC hardware</strong> enabled in system settings.</li>
-                  <li><strong>Two NFC-capable Android phones</strong> to test tap-to-pay end-to-end (sender + receiver).</li>
-                  <li>iOS does not allow third-party Host Card Emulation — Apple Pay owns card emulation on iPhone.</li>
-                </ul>
-              </div>
-              <div className="docs-card">
-                <h3 style={{ marginTop: 0 }}>Account setup</h3>
-                <ul>
-                  <li>Create a wallet on your phone, protected by your <strong>fingerprint, face or screen lock</strong>, and write down your 12-word recovery phrase.</li>
-                  <li>Optionally <strong>claim a username</strong> (e.g. <span className="docs-code">@anurag</span>) linked to your wallet across chains.</li>
-                  <li>Keep a small balance of <strong>MON</strong> for gas and/or supported stablecoins (AUSD, USDC, USDT) for sends.</li>
-                  <li>Grant <strong>NFC</strong> and notification permissions when prompted.</li>
-                </ul>
-              </div>
-              <div className="docs-card docs-card--lavender">
-                <h3 style={{ marginTop: 0 }}>Network</h3>
-                <ul>
-                  <li>App supports <strong>multiple chains</strong> — Monad, Stellar, Solana, Base and more.</li>
-                  <li>Transactions confirm in about <strong>one second</strong> under normal conditions.</li>
-                </ul>
-              </div>
-            </section>
-
-            <section id="tap-pay" className="docs-section">
-              <h2>Tap Pay (NFC)</h2>
               <p>
-                Tap Pay uses <strong>Host Card Emulation (HCE)</strong> on the sender&apos;s phone and NFC reader mode on the
-                receiver&apos;s phone. Payment details travel over a short-range NFC session; signing and broadcast always happen
-                on-device — never on a TapPay server.
+                CoinGecko prices are fetched through a server-side gateway. The
+                app checks freshness before using a quote for payment. The final
+                token amount is shown for approval; an INR request does not
+                transfer rupees through a bank.
               </p>
-              <h3>Sender flow</h3>
-              <ol className="docs-steps">
-                <li>Open TapPay and choose <strong>Send</strong> (or Tap Pay from home).</li>
-                <li>Enter the amount and token (native MON or supported ERC-20).</li>
-                <li>When you see <strong>Ready to tap</strong>, your phone begins advertising the session over HCE.</li>
-                <li>Hold your phone back-to-back with the receiver&apos;s phone (~4&nbsp;cm).</li>
-                <li>After the receiver accepts, your phone <strong>signs locally</strong> and submits via <span className="docs-code">TapPayLedger</span> or <span className="docs-code">MultiTokenLedger</span>.</li>
-                <li>Wait for the receipt — explorer link appears once the transaction is mined.</li>
-              </ol>
-              <div className="docs-card">
-                <p style={{ margin: 0 }}>
-                  <strong>Why native Android?</strong> Web NFC in Chrome can read/write NDEF tags but cannot emulate a payment
-                  card. <span className="docs-code">HostApduService</span> is a system API only available to installed apps.
+              <p>
+                <a
+                  href="https://www.coingecko.com/en/api"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Price data by CoinGecko <ArrowUpRight size={13} />
+                </a>
+                . Arbitrary-token swaps and mainnet checkout are not enabled in
+                this build.
+              </p>
+              <div id="network" className="guide-notice">
+                <p>
+                  <strong>Network: Solana devnet.</strong> Use devnet funds and
+                  make sure your connected wallet supports this network.
                 </p>
               </div>
             </section>
-
-            <section id="receive-tap" className="docs-section">
-              <h2>Receive via tap</h2>
-              <p>Receiving is the NFC <strong>reader</strong> role — your wallet address is what the sender needs to complete payment.</p>
-              <ol className="docs-steps">
-                <li>Open TapPay and tap <strong>Receive</strong> (or follow the in-app prompt when a tap session is detected).</li>
-                <li>Hold your phone near the sender&apos;s device when they are on the tap screen.</li>
-                <li>Review amount, token, and sender details on the confirmation sheet.</li>
-                <li>Tap <strong>Accept</strong> so the sender can finish signing and broadcasting.</li>
-                <li>Your activity feed updates when the on-chain payment confirms.</li>
-              </ol>
-            </section>
-
-            <section id="username-pay" className="docs-section">
-              <h2>Username pay</h2>
+            <section id="security">
+              <span className="eyebrow">07 / A LITTLE PEACE OF MIND</span>
+              <h2>You stay in control.</h2>
               <p>
-                Username pay works like sending to a handle instead of a hex address. Usernames map to wallet addresses via the
-                on-chain <span className="docs-code">UsernameRegistry</span> contract, with Supabase caching for fast lookup on
-                chain ID 143.
-              </p>
-              <h3>Claim your username</h3>
-              <ul>
-                <li>From <strong>Account</strong> or onboarding, pick a unique handle (stored without the <span className="docs-code">@</span> in the registry).</li>
-                <li>Registration is an on-chain transaction — your public address is bound to that name.</li>
-              </ul>
-              <h3>Pay someone by username</h3>
-              <ol className="docs-steps">
-                <li>Tap <strong>Pay</strong> and search for <span className="docs-code">@username</span>.</li>
-                <li>Confirm the resolved wallet (truncated address shown for safety).</li>
-                <li>Select token: MON, AUSD, USDC, or USDT.</li>
-                <li>Enter amount on the keypad and confirm with biometrics.</li>
-                <li>Transaction routes through <span className="docs-code">MultiTokenLedger</span> for ERC-20 or native ledger methods for MON.</li>
-              </ol>
-            </section>
-
-            <section id="address-pay" className="docs-section">
-              <h2>Address pay</h2>
-              <p>
-                When you already have a wallet address (from a friend, invoice, or another app), use <strong>Send to address</strong>{' '}
-                in the Pay flow.
-              </p>
-              <ol className="docs-steps">
-                <li>Choose <strong>Pay</strong> → enter or paste a valid <span className="docs-code">0x</span> Ethereum-style address.</li>
-                <li>The app validates checksum/format before you continue.</li>
-                <li>Pick token and amount, then confirm — same signing pipeline as username pay.</li>
-                <li>Receipts show the address and, when available, reverse username lookup.</li>
-              </ol>
-              <p>
-                You can copy your own address from <strong>Home</strong> or <strong>Settings</strong> to receive funds from others
-                without NFC.
-              </p>
-            </section>
-
-            <section id="tokens" className="docs-section">
-              <h2>Tokens &amp; amounts</h2>
-              <p>TapPay supports native tokens and major stablecoins across supported chains for username and address sends. NFC tap flows use the same token picker before tapping.</p>
-              <div className="docs-table-wrap">
-                <table className="docs-table">
-                  <thead>
-                    <tr>
-                      <th>Token</th>
-                      <th>Use</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td><strong>MON</strong></td>
-                      <td>Native gas and transfers via <span className="docs-code">payWithLog</span></td>
-                    </tr>
-                    <tr>
-                      <td><strong>AUSD</strong></td>
-                      <td>Agora Dollar — cross-border stablecoin sends</td>
-                    </tr>
-                    <tr>
-                      <td><strong>USDC / USDT</strong></td>
-                      <td>ERC-20 stablecoin sends via <span className="docs-code">payERC20WithLog</span></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <p>Ensure sufficient token balance and a little MON for gas on ERC-20 transfers.</p>
-            </section>
-
-            <section id="security" className="docs-section">
-              <h2>Security</h2>
-              <ul>
-                <li><strong>Non-custodial</strong> — TapPay never holds your funds; smart contracts forward payments atomically.</li>
-                <li><strong>Keys on device</strong> — private material is stored with Android Keystore / Keychain wrappers, not plaintext.</li>
-                <li><strong>Phone authentication</strong> — every payment requires your fingerprint, face or screen lock; one wallet per device, with a recovery phrase backup.</li>
-                <li><strong>Session IDs</strong> — NFC payments use session hashing on <span className="docs-code">TapPayLedger</span> to reduce replay risk.</li>
-                <li><strong>Verify before accept</strong> — on receive-tap, always confirm amount and sender on screen before accepting.</li>
-              </ul>
-              <p>
-                Export or view sensitive material only from Account settings when you intentionally authenticate — treat secret
-                keys like cash.
-              </p>
-            </section>
-
-            <section id="network" className="docs-section">
-              <h2>Network</h2>
-              <div className="docs-table-wrap">
-                <table className="docs-table">
-                  <tbody>
-                    <tr>
-                      <th>Supported chains</th>
-                      <td>Monad, Stellar, Solana, Base and more</td>
-                    </tr>
-                    <tr>
-                      <th>Monad chain ID</th>
-                      <td><span className="docs-code">143</span></td>
-                    </tr>
-                    <tr>
-                      <th>Monad RPC</th>
-                      <td><span className="docs-code">https://rpc.monad.xyz</span></td>
-                    </tr>
-                    <tr>
-                      <th>Finality (Monad)</th>
-                      <td>~1 second (typical)</td>
-                    </tr>
-                    <tr>
-                      <th>Explorer</th>
-                      <td>
-                        <a href="https://monadscan.com" target="_blank" rel="noopener noreferrer">
-                          monadscan.com <ExternalLink size={12} style={{ verticalAlign: 'middle' }} />
-                        </a>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <section id="contracts" className="docs-section">
-              <h2>On-chain contracts</h2>
-              <p>Verified deployments on Monad Mainnet (read-only — no custody):</p>
-              <div className="docs-table-wrap">
-                <table className="docs-table">
-                  <thead>
-                    <tr>
-                      <th>Contract</th>
-                      <th>Role</th>
-                      <th>Address</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>TapPayLedger</td>
-                      <td>NFC / native MON rail</td>
-                      <td>
-                        <a href="https://monadscan.com/address/0x03907aE845E016f5F1605BAE4e6392C3491e03f1" target="_blank" rel="noopener noreferrer">
-                          0x0390…e03f1
-                        </a>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>MultiTokenLedger</td>
-                      <td>ERC-20 &amp; cross-border rail</td>
-                      <td>
-                        <a href="https://monadscan.com/address/0x15319f757FC0e600E681bC0bffD69541916F8860" target="_blank" rel="noopener noreferrer">
-                          0x1531…8860
-                        </a>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>UsernameRegistry</td>
-                      <td><span className="docs-code">@username</span> ↔ address</td>
-                      <td>
-                        <a href="https://monadscan.com/address/0x458DD61Db411ec1feFC069B7B094a983E3a3E265" target="_blank" rel="noopener noreferrer">
-                          0x458D…E265
-                        </a>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <p>Tap any address in the table to open the full contract on Monadscan.</p>
-            </section>
-
-            <section id="testing" className="docs-section">
-              <h2>Get the app</h2>
-              <p>
-                The multi-chain TapPay APK is coming soon. Follow progress on the{' '}
-                <Link to="/download">APK page</Link> — no developer setup required once it launches.
+                Payment approval belongs to you. TapPay shows the recipient,
+                amount and fees before signing. Keys are managed on your device
+                or in your connected external wallet, rather than on TapPay’s
+                servers.
               </p>
               <ul>
-                <li>Download and install the APK on any Android phone (Android 10+).</li>
-                <li>After installing, turn on <strong>NFC</strong> on both phones and allow TapPay to use it.</li>
-                <li>If taps fail, disable battery saver limits for TapPay and keep phones steady, backs together.</li>
+                <li>History is encrypted per wallet and network.</li>
                 <li>
-                  No second phone handy? Use the <Link to="/#demo">NFC simulator</Link> on the home page to see how tap
-                  pay feels.
+                  Passkey backups contain encrypted wallet data bound to the
+                  matching credential.
+                </li>
+                <li>
+                  A visible passkey alone does not prove its encrypted backup
+                  was uploaded.
+                </li>
+                <li>
+                  Device-only backups do not survive uninstall. Keep your
+                  recovery phrase.
                 </li>
               </ul>
+              <p>
+                Only enter recovery material in a wallet you trust. This website
+                never asks for your recovery phrase or private key.
+              </p>
             </section>
-
-            <section id="troubleshooting" className="docs-section">
-              <h2>Troubleshooting</h2>
-              <div className="docs-card">
-                <h3 style={{ marginTop: 0 }}>Tap not detected</h3>
-                <ul>
-                  <li>Confirm both devices are Android with NFC on.</li>
-                  <li>Keep phones steady, backs aligned, for 1–2 seconds.</li>
-                  <li>Sender must stay on the &quot;Ready to tap&quot; screen until handshake completes.</li>
-                </ul>
-              </div>
-              <div className="docs-card">
-                <h3 style={{ marginTop: 0 }}>Username not found</h3>
-                <ul>
-                  <li>Check spelling; usernames are unique on-chain.</li>
-                  <li>Ensure the recipient registered a username on the selected chain.</li>
-                </ul>
-              </div>
-              <div className="docs-card">
-                <h3 style={{ marginTop: 0 }}>Transaction failed</h3>
-                <ul>
-                  <li>Insufficient MON for gas or insufficient token balance.</li>
-                  <li>Retry on stable network; view details on Monadscan from the receipt.</li>
-                </ul>
-              </div>
+            <section id="contracts">
+              <span className="eyebrow">08 / CHECK FOR YOURSELF</span>
+              <h2>
+                Receipts with a paper trail.
+                <br />
+                Minus the paper.
+              </h2>
+              <p>
+                Payments use the deployed TapPay Anchor program on Solana
+                devnet. Funds move directly between wallets; the program records
+                a payer/reference receipt and rejects expired or repeated
+                requests.
+              </p>
+              <p>
+                Before showing a payment as confirmed, the app checks
+                settlement, the recipient and the exact credited amount. Open
+                the transaction from its receipt to inspect it on Solana
+                Explorer.
+              </p>
+              <a
+                className="button button-small"
+                href={PROGRAM_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                View the deployed program <ArrowUpRight size={15} />
+              </a>
+              <p className="guide-code">
+                8XC7SEseRBVien2uGqvW8sEGLBW6FW5n3iQdqGTLNfwD
+              </p>
             </section>
-
-            <section id="community" className="docs-section">
-              <h2>Updates &amp; X</h2>
-              <p>Product updates, launch timing, and support threads are posted on X. Follow us for APK drops and mainnet news.</p>
-              <div className="docs-x-banner">
-                <div>
-                  <strong>@tapxpay on X</strong>
-                  <p>Announcements, demos, and community questions.</p>
-                </div>
-                <a href="https://x.com/tapxpay" target="_blank" rel="noopener noreferrer">
-                  Follow @tapxpay
-                  <ArrowUpRight size={16} />
-                </a>
-              </div>
-              <p style={{ marginTop: 20 }}>
-                Questions about a supported chain? For Monad, see{' '}
-                <a href="https://docs.monad.xyz" target="_blank" rel="noopener noreferrer">
-                  docs.monad.xyz
+            <section id="troubleshooting">
+              <span className="eyebrow">09 / WHEN YOU NEED A HAND</span>
+              <h2>Let’s sort it out.</h2>
+              <details className="faq-item">
+                <summary>
+                  The phones aren’t detecting a tap.<span>+</span>
+                </summary>
+                <p>
+                  Enable NFC on both devices, keep the receiving screen open and
+                  align the phones’ backs. Try repositioning them, or use the QR
+                  option.
+                </p>
+              </details>
+              <details className="faq-item">
+                <summary>
+                  A payment failed or was interrupted.<span>+</span>
+                </summary>
+                <p>
+                  Check your SOL balance for fees, the payment asset balance and
+                  your internet connection. Inspect History and the
+                  transaction’s Explorer status before retrying an interrupted
+                  payment.
+                </p>
+              </details>
+              <details className="faq-item">
+                <summary>
+                  A username can’t be found.<span>+</span>
+                </summary>
+                <p>
+                  Check the spelling and that the recipient registered the name
+                  on the same network. You can also pay their address or scan
+                  their QR.
+                </p>
+              </details>
+              <details className="faq-item">
+                <summary>
+                  Android won’t update an older installation.<span>+</span>
+                </summary>
+                <p>
+                  An older build may use a different signing key. Preserve your
+                  recovery phrase or private key before uninstalling a wallet.
+                  Never uninstall without a usable recovery method.
+                </p>
+              </details>
+              <p id="community">
+                Still need a hand? Find us at{' '}
+                <a
+                  href="https://x.com/anuraggdubeyy"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  @anuraggdubeyy
                 </a>
                 .
               </p>
             </section>
-          </main>
+          </div>
         </div>
-      </div>
-
+        <section className="guide-end" id="testing">
+          <span className="eyebrow">READY WHEN YOU ARE</span>
+          <h2>Give it a tap.</h2>
+          <Link
+            className="button"
+            to="/download"
+            onClick={() => trackApkDownload('docs-end')}
+          >
+            Get TapPay for Android <ArrowUpRight size={16} />
+          </Link>
+        </section>
+      </main>
       <Footer />
     </div>
   );

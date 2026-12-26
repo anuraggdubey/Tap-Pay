@@ -1,13 +1,19 @@
 /**
- * InsufficientBalanceModal — iOS-style alert shown when the MON balance is lower than
- * amount + gas. Offers the Monad faucet (when configured) and copying the wallet address.
+ * InsufficientBalanceModal — iOS-style alert shown when the SOL balance is lower than
+ * amount + fees. Offers the Solana faucet (when configured) and copying the wallet address.
  */
 
 import React, {useMemo} from 'react';
 import {View, Text, Modal, StyleSheet, Linking, Alert} from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
-import {MONAD_CONFIG} from '../config/monad';
-import {formatMon, truncateAddress} from '../utils/format';
+import {CLUSTER} from '../config/solana';
+const NETWORK_CONFIG = {
+  chainName: `Solana ${CLUSTER}`,
+  faucetUrl: CLUSTER === 'devnet' ? 'https://faucet.solana.com/' : '',
+};
+import {truncateAddress} from '../utils/format';
+import {formatAtomic} from '../utils/amounts';
+const formatSol = (value: bigint) => `${formatAtomic(value, 9)} SOL`;
 import {useTheme} from '../context/ThemeContext';
 import PressableScale from './PressableScale';
 import type {AppColors} from '../theme';
@@ -15,21 +21,21 @@ import type {AppColors} from '../theme';
 interface Props {
   visible: boolean;
   onClose: () => void;
-  requiredWei: bigint;
-  currentBalanceWei: bigint;
+  requiredLamports: bigint;
+  currentBalanceLamports: bigint;
   userAddress: string;
 }
 
 export default function InsufficientBalanceModal({
   visible,
   onClose,
-  requiredWei,
-  currentBalanceWei,
+  requiredLamports,
+  currentBalanceLamports,
   userAddress,
 }: Props) {
   const {colors, isDark} = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
-  const faucetUrl = MONAD_CONFIG.faucetUrl?.trim();
+  const faucetUrl = NETWORK_CONFIG.faucetUrl?.trim();
 
   const handleOpenFaucet = () => {
     if (!faucetUrl) {
@@ -44,32 +50,39 @@ export default function InsufficientBalanceModal({
     Clipboard.setString(userAddress);
     Alert.alert(
       'Address Copied',
-      'Your wallet address was copied. Use it to receive MON on Monad Mainnet.',
+      'Your wallet address was copied. Use it to receive SOL on the configured Solana network.',
     );
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.card}>
           <View style={styles.iconCircle}>
             <Text style={styles.iconText}>!</Text>
           </View>
 
-          <Text style={styles.title}>Not Enough MON</Text>
+          <Text style={styles.title}>Not Enough SOL</Text>
           <Text style={styles.subtitle}>
-            You do not have enough MON on {MONAD_CONFIG.chainName} to cover this payment and the network fee.
+            You do not have enough SOL on {NETWORK_CONFIG.chainName} to cover
+            this payment and the network fee.
           </Text>
 
           <View style={styles.breakdown}>
             <View style={styles.row}>
               <Text style={styles.label}>Needed (amount + fee)</Text>
-              <Text style={styles.value}>{formatMon(requiredWei)}</Text>
+              <Text style={styles.value}>{formatSol(requiredLamports)}</Text>
             </View>
             <View style={styles.sep} />
             <View style={styles.row}>
               <Text style={styles.label}>You have</Text>
-              <Text style={[styles.value, {color: colors.danger}]}>{formatMon(currentBalanceWei)}</Text>
+              <Text style={[styles.value, {color: colors.danger}]}>
+                {formatSol(currentBalanceLamports)}
+              </Text>
             </View>
             <View style={styles.sep} />
             <View style={styles.row}>
@@ -79,12 +92,18 @@ export default function InsufficientBalanceModal({
           </View>
 
           {faucetUrl ? (
-            <PressableScale style={styles.primary} contentStyle={styles.buttonInner} onPress={handleOpenFaucet}>
-              <Text style={styles.primaryText}>Get MON (Faucet)</Text>
+            <PressableScale
+              style={styles.primary}
+              contentStyle={styles.buttonInner}
+              onPress={handleOpenFaucet}>
+              <Text style={styles.primaryText}>Get SOL (Faucet)</Text>
             </PressableScale>
           ) : null}
 
-          <PressableScale style={styles.secondary} contentStyle={styles.buttonInner} onPress={handleCopyAddress}>
+          <PressableScale
+            style={styles.secondary}
+            contentStyle={styles.buttonInner}
+            onPress={handleCopyAddress}>
             <Text style={styles.secondaryText}>Copy Wallet Address</Text>
           </PressableScale>
 

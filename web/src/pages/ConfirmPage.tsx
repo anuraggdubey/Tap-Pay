@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { confirmWaitlist } from '../services/waitlist';
-import '../styles/waitlist.css';
+import { Check } from 'lucide-react';
+import { Navbar } from '../components/Navbar';
+import { Footer } from '../components/Footer';
+import { trackApkDownload } from '../lib/analytics';
 
 type State = 'working' | 'done' | 'invalid' | 'error';
 
@@ -18,7 +21,9 @@ export default function ConfirmPage() {
       if (cancelled) {
         return;
       }
-      setState(result.ok ? 'done' : result.error === 'invalid' ? 'invalid' : 'error');
+      setState(
+        result.ok ? 'done' : result.error === 'invalid' ? 'invalid' : 'error',
+      );
     });
     return () => {
       cancelled = true;
@@ -28,43 +33,53 @@ export default function ConfirmPage() {
   }, []);
 
   return (
-    <div className="waitlist-page">
-      <div className="waitlist-shell">
-        <header className="waitlist-topbar">
-          <Link to="/" className="waitlist-logo">tappay</Link>
-          <Link to="/" className="waitlist-back">← Back to site</Link>
-        </header>
-        <div className="waitlist-form-panel" style={{ maxWidth: 520, margin: '64px auto' }} role="status" aria-live="polite">
+    <div className="site-page">
+      <Navbar />
+      <main id="main" className="site-container confirmation-wrap">
+        <div className="confirmation-card" role="status" aria-live="polite">
           {state === 'working' && (
             <>
-              <h2>Confirming your email…</h2>
+              <h1>Confirming your email…</h1>
               <p>One moment.</p>
             </>
           )}
           {state === 'done' && (
-            <div className="waitlist-success">
-              <div className="waitlist-success-icon">✓</div>
-              <h3>You&apos;re confirmed.</h3>
-              <p>You&apos;re on the TapPay waitlist. We&apos;ll email you when the Android build ships.</p>
+            <div>
+              <div className="confirmation-icon">
+                <Check size={22} />
+              </div>
+              <h1>You&apos;re confirmed.</h1>
+              <p>
+                You&apos;re on the TapPay updates list. In the meantime, the
+                Android devnet build is ready to try.
+              </p>
             </div>
           )}
           {state === 'invalid' && (
             <>
-              <h2>This link doesn&apos;t work</h2>
+              <h1>This link doesn&apos;t work</h1>
               <p>
-                It may have expired or already been used. Sign up again on the site and we&apos;ll send a fresh
-                confirmation email.
+                It may have expired or already been used. Please request a fresh
+                confirmation link.
               </p>
             </>
           )}
           {state === 'error' && (
             <>
-              <h2>Couldn&apos;t confirm right now</h2>
+              <h1>Couldn&apos;t confirm right now</h1>
               <p>Please try the link again in a moment.</p>
             </>
           )}
+          <Link
+            to="/download"
+            className="text-link"
+            onClick={() => trackApkDownload('confirm')}
+          >
+            Explore TapPay →
+          </Link>
         </div>
-      </div>
+      </main>
+      <Footer />
     </div>
   );
 }

@@ -1,0 +1,12 @@
+{
+  "version": "1.0.3",
+  "versionCode": 4,
+  "filename": "TapPay.apk",
+  "packageName": "com.tappay",
+  "cluster": "devnet",
+  "minAndroid": "7.0",
+  "sizeBytes": 56922355,
+  "sha256": "1760fdc09277807ed1c0a6908c41e31e493259778421a119d85d15afba90adb7",
+  "certificateSha256": "e5d9ee772d99e0583380b168b8ed7887539cad4d8545796c17687747f906acff",
+  "sourceUrl": "https://github.com/anuraggdubey/TapPay-Seeker/releases/download/v1.0.3/TapPay.apk"
+}

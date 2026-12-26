@@ -1,35 +1,22 @@
-/**
- * Canonical messages the wallet signs to prove ownership when registering or releasing a
- * username. The Supabase `register-username` Edge Function rebuilds the exact same string and
- * recovers the signer, so this format MUST stay byte-for-byte identical on both sides
- * (see supabase/functions/register-username/message.ts).
- */
-
-export type UsernameAction = 'register' | 'release';
-
-/** Normalize a username for lookups/uniqueness (lowercase; 0→o, 1→l to block look-alikes). */
-export function normalizeUsername(username: string): string {
-  return username.replace(/0/g, 'o').replace(/1/g, 'l').toLowerCase();
-}
-
-/**
- * Build the human-readable message signed by the wallet. `walletAddress` is lowercased so the
- * signed text is deterministic; the server compares the recovered address case-insensitively.
- */
-export function buildUsernameAuthMessage(params: {
-  action: UsernameAction;
+export interface UsernameProof {
+  action: 'register' | 'release';
   username: string;
   walletAddress: string;
-  chainId: number;
-  issuedAt: string;
-}): string {
-  const {action, username, walletAddress, chainId, issuedAt} = params;
+  cluster: 'devnet' | 'mainnet-beta';
+  nonce: string;
+  expiresAt: string;
+}
+export const normalizeUsername = (value: string): string =>
+  value.replace(/0/g, 'o').replace(/1/g, 'l').toLowerCase();
+export function buildUsernameAuthMessage(p: UsernameProof): string {
   return [
-    'TapPay username ownership proof',
-    `action: ${action}`,
-    `username: ${username.toLowerCase()}`,
-    `wallet: ${walletAddress.toLowerCase()}`,
-    `chain: ${chainId}`,
-    `issued: ${issuedAt}`,
+    'TapPay username ownership proof v2',
+    'domain: tappay.app',
+    `action: ${p.action}`,
+    `username: ${p.username}`,
+    `wallet: ${p.walletAddress}`,
+    `cluster: ${p.cluster}`,
+    `nonce: ${p.nonce}`,
+    `expires: ${p.expiresAt}`,
   ].join('\n');
 }

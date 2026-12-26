@@ -1,5 +1,5 @@
 # Multi-stage production Dockerfile for TapPay Rust Gateway (~20MB runtime image)
-FROM rust:1.85-slim AS builder
+FROM rust:1.94-slim AS builder
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config ca-certificates && rm -rf /var/lib/apt/lists/*

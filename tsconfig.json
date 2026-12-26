@@ -1,18 +1,1 @@
-{
-  "compilerOptions": {
-    "target": "ES2020",
-    "lib": ["ES2020"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "allowJs": true,
-    "jsx": "react-native",
-    "strict": true,
-    "noEmit": true,
-    "isolatedModules": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "resolveJsonModule": true
-  },
-  "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["**/node_modules", "**/Pods"]
-}
+{"compilerOptions":{"target":"ES2020","lib":["ES2022","DOM"],"module":"ESNext","moduleResolution":"bundler","allowJs":true,"jsx":"react-native","strict":true,"noEmit":true,"isolatedModules":true,"esModuleInterop":true,"skipLibCheck":true,"resolveJsonModule":true,"types":["node","jest"]},"include":["App.tsx","src/**/*.ts","src/**/*.tsx"],"exclude":["node_modules"]}

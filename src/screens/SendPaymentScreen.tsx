@@ -1,9 +1,6 @@
-/**
- * SendPaymentScreen — Unified payment screen with @username and address modes
- * After recipient is resolved, amount entry matches NFC sender Cash App-style keypad.
- */
-
-import React, {useState, useEffect, useMemo} from 'react';
+import TokenPicker from '../components/TokenPicker';
+import { getTokenBalance } from '../services/tokens/tokenBalance';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,319 +13,358 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {useRoute} from '@react-navigation/native';
-import {NativeStackNavigationProp} from '@react-navigation/native-stack';
-import {ethers} from 'ethers';
-import {useWallet} from '../context/WalletContext';
-import {useTheme} from '../context/ThemeContext';
-import {RootStackParamList} from '../navigation/AppNavigator';
-import {resolveUsernameDetails} from '../services/registry';
-import {warningForResolvedHandle} from '../services/handleTrust';
-import {validateAmount, validateUsername, validateAddress} from '../utils/validation';
-import {confirmPayBehindStuck} from '../utils/confirmAlert';
-import {truncateAddress, formatMon} from '../utils/format';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRoute } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useWallet } from '../context/WalletContext';
+import { useTheme } from '../context/ThemeContext';
+import { RootStackParamList } from '../navigation/AppNavigator';
 import {
-  checkSufficientBalance,
-  estimateGasCost,
-  BalanceCheckResult,
-} from '../services/wallet';
-import {executeCrossBorderTransfer} from '../services/crossBorder/transferService';
-import {getAvailableTokens, getTokenBySymbol} from '../config/tokens';
-import {recordTransaction} from '../services/history';
+  resolveUsernameDetails,
+  reverseResolveAddress,
+} from '../services/registry';
+import {
+  validateAmount,
+  validateUsername,
+  validateAddress,
+} from '../utils/validation';
+import { truncateAddress } from '../utils/format';
+import { formatAtomic, parseAtomic, fiatToAtomic } from '../utils/amounts';
+import { TOKENS } from '../config/tokens';
+import { CLUSTER, USDC_MINT } from '../config/solana';
+import {
+  createIntent,
+  preparePayment,
+  sendPreparedPayment,
+  type PaymentPreview,
+} from '../services/tapPayment';
+import { getPrices, requireFreshPrices } from '../services/prices';
+import { decodePaymentQr } from '../utils/paymentQr';
+import type { PaymentIntent } from '../types/payment';
 import ConfirmPaymentModal from '../components/ConfirmPaymentModal';
 import InsufficientBalanceModal from '../components/InsufficientBalanceModal';
-import {CrossIcon} from '../components/AppIcons';
-import {triggerHaptic} from '../utils/haptics';
+import { recordTransaction } from '../services/history';
+import SwapFundingModal from '../components/SwapFundingModal';
+import { CrossIcon } from '../components/AppIcons';
+import { triggerHaptic } from '../utils/haptics';
 import AmbientBackground from '../components/AmbientBackground';
-import type {AppColors} from '../theme';
-
+import type { AppColors } from '../theme';
 type Props = {
   navigation: NativeStackNavigationProp<RootStackParamList, 'SendPayment'>;
 };
-
 type PayMode = 'username' | 'address';
-
 const KEYS = [
   ['1', '2', '3'],
   ['4', '5', '6'],
   ['7', '8', '9'],
   ['.', '0', '⌫'],
 ] as const;
-
-/** Clearance so primary CTA sits above the floating tab capsule */
 const FLOATING_TAB_CLEARANCE = 100;
-
-export default function SendPaymentScreen({navigation}: Props) {
-  const insets = useSafeAreaInsets();
-  const route = useRoute();
-  const isPayTab = route.name === 'Pay';
-  const {address, balance, refreshBalance} = useWallet();
-  const {colors, isDark} = useTheme();
+export default function SendPaymentScreen({ navigation }: Props) {
+  const insets = useSafeAreaInsets(),
+    route = useRoute(),
+    isPayTab = route.name === 'Pay';
+  const { address, balance } = useWallet(),
+    { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
-  const [mode, setMode] = useState<PayMode>('username');
-
-  // Recipient state
-  const [usernameInput, setUsernameInput] = useState('');
-  const [addressInput, setAddressInput] = useState('');
-  const [resolvedAddress, setResolvedAddress] = useState<string | null>(null);
-  const [resolvedUsername, setResolvedUsername] = useState<string | null>(null);
-  const [searching, setSearching] = useState(false);
-
-  // Amount state
-  const [amount, setAmount] = useState('');
-  const [estimatedGasWei, setEstimatedGasWei] = useState<bigint | null>(null);
-  const [sending, setSending] = useState(false);
-  
-  const availableTokens = getAvailableTokens();
-  const [selectedToken, setSelectedToken] = useState('AUSD');
-
-  // Modals
-  const [confirmModalVisible, setConfirmModalVisible] = useState(false);
-  const [insufficientModalVisible, setInsufficientModalVisible] = useState(false);
-  const [balanceCheckData, setBalanceCheckData] = useState<BalanceCheckResult | null>(null);
-
+  const [mode, setMode] = useState<PayMode>('username'),
+    [usernameInput, setUsernameInput] = useState(''),
+    [addressInput, setAddressInput] = useState('');
+  const [resolvedAddress, setResolvedAddress] = useState<string | null>(null),
+    [resolvedUsername, setResolvedUsername] = useState<string | null>(null),
+    [searching, setSearching] = useState(false);
+  const searchEpoch = useRef(0);
+  useEffect(
+    () => () => {
+      searchEpoch.current++;
+    },
+    [],
+  );
+  const [amount, setAmount] = useState(''),
+    [selectedToken, setSelectedToken] = useState('USDC'),
+    [sending, setSending] = useState(false),
+    [estimatedFeeLamports, setEstimatedFee] = useState<bigint | null>(null);
+  const [confirmModalVisible, setConfirmModalVisible] = useState(false),
+    [insufficientModalVisible, setInsufficientModalVisible] = useState(false),
+    [preview, setPreview] = useState<PaymentPreview | null>(null),
+    [requestIntent, setRequestIntent] = useState<PaymentIntent | null>(null);
+  const [fundingIntent, setFundingIntent] = useState<PaymentIntent | null>(
+    null,
+  );
+  const balanceCheckData = preview
+    ? {
+        feeLamports: preview.built.feeLamports + preview.built.rentLamports,
+        requiredTotal: preview.built.feeLamports + preview.built.rentLamports,
+        balance,
+      }
+    : null;
+  const [tokenPicker, setTokenPicker] = useState(false),
+    [tokenBalance, setTokenBalance] = useState(''),
+    [note, setNote] = useState('');
   useEffect(() => {
-    // Tab route is named "Pay" — never show the native "Pay" header there.
-    // Stack "SendPayment" keeps a back header until amount entry.
-    if (isPayTab) {
-      navigation.setOptions({headerShown: false});
-    } else {
-      navigation.setOptions({headerShown: !resolvedAddress});
-    }
+    let active = true;
+    setTokenBalance('');
+    if (address)
+      void getTokenBalance(
+        address,
+        TOKENS.find(t => t.symbol === selectedToken)?.mint || null,
+      )
+        .then(value => {
+          if (active) setTokenBalance(value.display);
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [address, selectedToken]);
+  useEffect(() => {
+    navigation.setOptions({ headerShown: isPayTab ? false : !resolvedAddress });
   }, [navigation, resolvedAddress, isPayTab]);
-
-  const switchMode = (newMode: PayMode) => {
+  useEffect(() => {
+    const generation = ++searchEpoch.current;
+    setNote('');
+    setEstimatedFee(null);
+    setConfirmModalVisible(false);
+    setSearching(false);
+    const requestedMode = (route.params as { mode?: PayMode } | undefined)
+      ?.mode;
+    if (requestedMode) {
+      setMode(requestedMode);
+      setResolvedAddress(null);
+      setResolvedUsername(null);
+      setRequestIntent(null);
+      setPreview(null);
+      setEstimatedFee(null);
+      setAmount('');
+    }
+    const savedRecipient = route.params as
+      | { recipient?: string; recipientUsername?: string }
+      | undefined;
+    if (
+      savedRecipient?.recipient &&
+      validateAddress(savedRecipient.recipient)
+    ) {
+      setResolvedAddress(savedRecipient.recipient);
+      setResolvedUsername(null);
+      setRequestIntent(null);
+      setAmount('');
+      setPreview(null);
+      if (savedRecipient.recipientUsername)
+        void reverseResolveAddress(savedRecipient.recipient)
+          .then(name => {
+            if (
+              generation === searchEpoch.current &&
+              name === savedRecipient.recipientUsername
+            )
+              setResolvedUsername(name);
+          })
+          .catch(() => {});
+    }
+    const incoming = (route.params as { intent?: PaymentIntent } | undefined)
+      ?.intent;
+    if (incoming) {
+      setResolvedUsername(null);
+      setEstimatedFee(null);
+      setConfirmModalVisible(false);
+      setRequestIntent(incoming);
+      setResolvedAddress(incoming.recipient);
+      setAmount(incoming.amount);
+      setSelectedToken(incoming.mint ? 'USDC' : 'SOL');
+      setPreview(null);
+    }
+  }, [route.params]);
+  const switchMode = (value: PayMode) => {
+    searchEpoch.current++;
+    setSearching(false);
     triggerHaptic.selection();
-    setMode(newMode);
+    setMode(value);
     setResolvedAddress(null);
     setResolvedUsername(null);
     setUsernameInput('');
     setAddressInput('');
     setAmount('');
+    setPreview(null);
+    setRequestIntent(null);
+    setEstimatedFee(null);
   };
-
   const clearResolved = () => {
+    searchEpoch.current++;
+    setSearching(false);
     setResolvedAddress(null);
     setResolvedUsername(null);
     setAmount('');
-    setEstimatedGasWei(null);
+    setPreview(null);
+    setRequestIntent(null);
+    setEstimatedFee(null);
   };
-
-  // Search username on registry
   const handleSearchUsername = async () => {
-    const trimmed = usernameInput.trim().toLowerCase();
-    const validation = validateUsername(trimmed);
+    const value = usernameInput.trim().replace(/^@/, '').toLowerCase(),
+      validation = validateUsername(value);
     if (!validation.valid) {
-      triggerHaptic.notificationError();
       Alert.alert('Invalid Username', validation.error);
       return;
     }
-
-    triggerHaptic.impactMedium();
     setSearching(true);
+    const generation = ++searchEpoch.current;
     try {
-      const resolution = await resolveUsernameDetails(trimmed);
-      setSearching(false);
-
-      if (!resolution) {
-        triggerHaptic.notificationError();
-        Alert.alert('Not Found', `@${trimmed} is not registered on Monad.`);
-        return;
-      }
-      setResolvedAddress(resolution.address);
-      setResolvedUsername(trimmed);
+      const result = await resolveUsernameDetails(value);
+      if (generation !== searchEpoch.current) return;
+      if (!result)
+        throw new Error(
+          'This username is not registered on the configured Solana network.',
+        );
+      const registeredName = await reverseResolveAddress(result.address);
+      if (generation !== searchEpoch.current) return;
+      setResolvedAddress(result.address);
+      setResolvedUsername(registeredName || value);
       setAmount('');
-      const warning = warningForResolvedHandle(trimmed, resolution);
-      if (warning) {
-        triggerHaptic.notificationError();
-        Alert.alert('Check this recipient', warning);
-      } else {
-        triggerHaptic.notificationSuccess();
-      }
-    } catch (err: any) {
-      setSearching(false);
-      triggerHaptic.notificationError();
-      Alert.alert('Lookup Failed', err?.message || 'Could not query username registry.');
+      triggerHaptic.notificationSuccess();
+    } catch (error) {
+      if (generation === searchEpoch.current)
+        Alert.alert('Username lookup', (error as Error).message);
+    } finally {
+      if (generation === searchEpoch.current) setSearching(false);
     }
   };
-
-  // Validate address input
   const handleValidateAddress = () => {
-    const trimmed = addressInput.trim();
-    if (!validateAddress(trimmed)) {
-      triggerHaptic.notificationError();
-      Alert.alert('Invalid Address', 'Please enter a valid Ethereum address (0x...).');
+    const input = addressInput.trim();
+    if (input.startsWith('solana:')) {
+      const request = decodePaymentQr(input);
+      if (!request) {
+        Alert.alert(
+          'Invalid request',
+          'The payment request is malformed, expired or for another network.',
+        );
+        return;
+      }
+      setResolvedUsername(null);
+      setPreview(null);
+      setEstimatedFee(null);
+      setRequestIntent(request);
+      setResolvedAddress(request.recipient);
+      setAmount(request.amount);
+      setSelectedToken(request.mint ? 'USDC' : 'SOL');
       return;
     }
-    if (trimmed.toLowerCase() === address?.toLowerCase()) {
-      triggerHaptic.notificationError();
-      Alert.alert('Invalid Recipient', 'You cannot send to your own address.');
+    if (!validateAddress(input)) {
+      Alert.alert('Invalid Address', 'Enter a valid Solana wallet address.');
       return;
     }
-    triggerHaptic.notificationSuccess();
-    setResolvedAddress(trimmed);
-    setResolvedUsername(null);
+    setResolvedAddress(input);
     setAmount('');
   };
-
   const onKeyPress = (key: string) => {
-    if (key === '⌫') {
-      setAmount(prev => prev.slice(0, -1));
+    if (sending || (requestIntent?.amount && !requestIntent.flexibleToken))
       return;
-    }
-
-    setAmount(prev => {
-      if (key === '.') {
-        if (prev.includes('.')) {
-          return prev;
-        }
-        return prev === '' ? '0.' : prev + '.';
-      }
-
-      const parts = prev.split('.');
-      if (parts[1] && parts[1].length >= 6) {
-        return prev;
-      }
-
-      if (prev === '0' && key !== '.') {
-        return key;
-      }
-
-      if (prev.length >= 12) {
-        return prev;
-      }
-
-      return prev + key;
+    triggerHaptic.selection();
+    setPreview(null);
+    setEstimatedFee(null);
+    setAmount(current => {
+      if (key === '⌫') return current.slice(0, -1);
+      if (key === '.')
+        return current.includes('.') ? current : current ? current + '.' : '0.';
+      const next = current === '0' ? key : current + key;
+      const decimals =
+        selectedToken === 'SOL' ? 9 : selectedToken === 'INR' ? 2 : 6;
+      return next.length <= 22 && (next.split('.')[1]?.length || 0) <= decimals
+        ? next
+        : current;
     });
   };
-
-  // Dynamic gas estimation (with mounted guard to discard stale async results)
-  useEffect(() => {
-    const val = validateAmount(amount);
-    if (!val.valid || !address || !resolvedAddress) {
-      setEstimatedGasWei(null);
-      return;
-    }
-
-    let cancelled = false;
-
-    const timer = setTimeout(async () => {
-      try {
-        const amountWei = ethers.parseEther(amount);
-        const gasInfo = await estimateGasCost(address, resolvedAddress, amountWei);
-        if (gasInfo && !cancelled) {
-          setEstimatedGasWei(gasInfo.gasCostWei);
-        }
-      } catch {
-        // Silent
-      }
-    }, 400);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [amount, address, resolvedAddress]);
-
-  // Pre-check balance and show confirm modal
+  const acceptPreview = (built: PaymentPreview) => {
+    setPreview(built);
+    setEstimatedFee(built.built.feeLamports + built.built.rentLamports);
+    setConfirmModalVisible(true);
+  };
   const handleInitiateSend = async () => {
-    const amountValidation = validateAmount(amount);
-    if (!amountValidation.valid) {
-      Alert.alert('Invalid Amount', amountValidation.error);
-      return;
-    }
-    if (!address || !resolvedAddress) {
-      return;
-    }
-
+    if (!resolvedAddress || sending) return;
     setSending(true);
     try {
-      const tokenInfo = getTokenBySymbol(selectedToken) || availableTokens[0];
-      const isNative = tokenInfo.isNative;
-
-      // Estimate gas by pretending it's a 0 value native transfer if it's an ERC20
-      const amountWeiForGas = isNative ? ethers.parseEther(amount) : 0n;
-      
-      const check = await checkSufficientBalance(address, resolvedAddress, amountWeiForGas);
-      if (check.limitError) {
-        Alert.alert('Invalid Amount', check.limitError);
+      let intent = requestIntent?.flexibleToken
+        ? null
+        : requestIntent?.amount
+        ? requestIntent
+        : requestIntent
+        ? { ...requestIntent, amount }
+        : null;
+      if (!intent) {
+        let paymentAmount = amount;
+        const inr = selectedToken === 'INR';
+        if (inr) {
+          const prices = await getPrices();
+          requireFreshPrices(prices);
+          paymentAmount = formatAtomic(
+            fiatToAtomic(amount, prices['usd-coin'].inr, 6),
+            6,
+          );
+        }
+        intent = createIntent(
+          resolvedAddress,
+          paymentAmount,
+          selectedToken === 'SOL' ? null : USDC_MINT.toBase58(),
+          inr ? amount : undefined,
+        );
+      }
+      if (CLUSTER === 'mainnet-beta' && intent.mint === USDC_MINT.toBase58()) {
+        setFundingIntent(intent);
         return;
       }
-      if (check.stuckPayments && !(await confirmPayBehindStuck(check.stuckPayments))) {
-        return;
-      }
-
-      // If native MON, fail if insufficient MON
-      if (!check.canAfford && isNative) {
-        setBalanceCheckData(check);
-        setInsufficientModalVisible(true);
-        return;
-      }
-      
-      // For ERC20 tokens, we pass the gas check data so the modal can show the estimated gas
-      // The actual ERC20 balance check happens during the transfer via executeCrossBorderTransfer
-      setBalanceCheckData(check);
-      setConfirmModalVisible(true);
-    } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to verify transaction readiness.');
+      intent = {
+        ...intent,
+        paymentMethod:
+          intent.paymentMethod ||
+          (requestIntent ? 'qr' : resolvedUsername ? 'username' : 'address'),
+      };
+      const built = await preparePayment(intent);
+      acceptPreview(built);
+    } catch (error) {
+      Alert.alert('Payment review', (error as Error).message);
     } finally {
       setSending(false);
     }
   };
-
-  // Confirm and broadcast
   const handleConfirmSend = async () => {
-    if (!resolvedAddress || !balanceCheckData || !address) {
-      return;
-    }
-
+    if (!preview || sending) return;
     setSending(true);
     try {
-      const result = await executeCrossBorderTransfer({
-        recipient: resolvedAddress,
-        amount: amount,
-        tokenSymbol: selectedToken,
+      const record = await sendPreparedPayment({
+        ...preview,
+        counterpartyUsername: resolvedUsername || undefined,
       });
-      setSending(false);
-      setConfirmModalVisible(false);
-
-      if (result.success && result.txHash) {
-        refreshBalance();
-        recordTransaction({
-          walletAddress: address,
-          direction: 'sent',
-          counterparty: resolvedAddress,
+      if (resolvedUsername || note.trim())
+        await recordTransaction({
+          ...record,
           counterpartyUsername: resolvedUsername || undefined,
-          amount,
-          tokenSymbol: selectedToken,
-          status: 'pending',
-          txHash: result.txHash,
+          note: note.trim() || undefined,
         });
-
-        navigation.navigate('TransactionStatus', {
-          txHash: result.txHash,
-          amount,
-          recipient: resolvedAddress,
-          counterpartyUsername: resolvedUsername || undefined,
-          tokenSymbol: selectedToken,
-        });
-      } else {
-        Alert.alert('Payment Failed', result.error || 'Transaction could not be broadcast.');
-      }
-    } catch (err: any) {
-      setSending(false);
       setConfirmModalVisible(false);
-      Alert.alert('Transaction Error', err?.message || 'An error occurred during payment.');
+      navigation.navigate('TransactionStatus', {
+        recordId: record.id,
+        celebrate: true,
+      });
+      setPreview(null);
+      setAmount('');
+      setNote('');
+    } catch (error) {
+      setConfirmModalVisible(false);
+      Alert.alert(
+        'Payment status',
+        (error as Error).message + ' Check History before retrying.',
+      );
+    } finally {
+      setSending(false);
     }
   };
-
   const recipientDisplay = resolvedUsername
     ? `@${resolvedUsername}`
     : truncateAddress(resolvedAddress || '', 6, 4);
 
   const displayAmount = amount === '' ? '0' : amount;
-  const canPay = validateAmount(amount).valid && !sending;
+  const canPay =
+    validateAmount(
+      amount,
+      selectedToken === 'SOL' ? 9 : selectedToken === 'INR' ? 2 : 6,
+    ).valid && !sending;
 
   // Cash App-style amount entry (same pattern as NFC SendTap)
   if (resolvedAddress) {
@@ -338,26 +374,30 @@ export default function SendPaymentScreen({navigation}: Props) {
       <View
         style={[
           styles.payRoot,
-          {paddingTop: insets.top + 8, paddingBottom: amountBottomPad},
-        ]}>
+          { paddingTop: insets.top + 8, paddingBottom: amountBottomPad },
+        ]}
+      >
         <AmbientBackground />
         <View style={styles.payHeader}>
           <TouchableOpacity
             style={styles.closeBtn}
             onPress={clearResolved}
-            activeOpacity={0.8}>
+            activeOpacity={0.8}
+          >
             <CrossIcon size={16} color={colors.text} />
           </TouchableOpacity>
 
           <View style={styles.payHeaderCenter}>
             {resolvedUsername ? (
               <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{resolvedUsername.charAt(0).toUpperCase()}</Text>
+                <Text style={styles.avatarText}>
+                  {resolvedUsername.charAt(0).toUpperCase()}
+                </Text>
               </View>
             ) : null}
             <Text style={styles.payHeaderTitle}>{recipientDisplay}</Text>
             <Text style={styles.payHeaderBalance}>
-              {formatMon(balance).replace(/ MON$/, '')} MON available
+              {formatAtomic(balance, 9)} SOL available
             </Text>
           </View>
 
@@ -368,26 +408,72 @@ export default function SendPaymentScreen({navigation}: Props) {
           <Text style={styles.bigAmount} numberOfLines={1} adjustsFontSizeToFit>
             {displayAmount}
           </Text>
-          <View style={styles.currencyRow}>
-            {availableTokens.map((t) => (
-              <TouchableOpacity 
-                key={t.symbol} 
-                onPress={() => setSelectedToken(t.symbol)}
-                style={[styles.tokenPill, selectedToken === t.symbol && styles.tokenPillActive]}>
-                <Text style={[styles.tokenPillText, selectedToken === t.symbol && styles.tokenPillTextActive]}>{t.symbol}</Text>
-              </TouchableOpacity>
-            ))}
-            {estimatedGasWei !== null && validateAmount(amount).valid && (
-              <Text style={styles.gasHint}>
-                Gas ~{formatMon(estimatedGasWei).replace(/ MON$/, '')}
-              </Text>
-            )}
-          </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Choose payment coin"
+            disabled={!!requestIntent && !requestIntent.flexibleToken}
+            onPress={() => setTokenPicker(true)}
+            style={{
+              borderWidth: 1.5,
+              borderColor: colors.text,
+              borderRadius: 28,
+              paddingHorizontal: 18,
+              paddingVertical: 10,
+              flexDirection: 'row',
+              gap: 12,
+              alignItems: 'center',
+            }}
+          >
+            <Text
+              style={{ fontSize: 17, fontWeight: '600', color: colors.text }}
+            >
+              {selectedToken} ⌄
+            </Text>
+          </TouchableOpacity>
+          <Text
+            style={{ fontSize: 12, color: colors.textMuted, marginTop: 14 }}
+          >
+            Balance {tokenBalance || '—'} {selectedToken}
+          </Text>
+          {estimatedFeeLamports !== null && (
+            <Text style={styles.gasHint}>
+              Estimated fee and rent {formatAtomic(estimatedFeeLamports, 9)} SOL
+            </Text>
+          )}
           <Text style={styles.addrHint}>
             {truncateAddress(resolvedAddress, 8, 6)}
           </Text>
         </View>
 
+        <TextInput
+          value={note}
+          onChangeText={setNote}
+          placeholder="Add a note..."
+          placeholderTextColor={colors.textSubtle}
+          maxLength={140}
+          style={{
+            backgroundColor: colors.surfaceSolidElevated,
+            color: colors.text,
+            borderRadius: 20,
+            paddingHorizontal: 18,
+            paddingVertical: 12,
+            marginHorizontal: 24,
+            marginBottom: 8,
+          }}
+          accessibilityLabel="Payment note"
+        />
+        <TokenPicker
+          visible={tokenPicker}
+          onClose={() => setTokenPicker(false)}
+          selected={selectedToken}
+          address={address}
+          onSelect={symbol => {
+            setSelectedToken(symbol);
+            setAmount('');
+            setPreview(null);
+            setEstimatedFee(null);
+          }}
+        />
         <View style={styles.keypad}>
           {KEYS.map(row => (
             <View key={row.join('-')} style={styles.keypadRow}>
@@ -396,7 +482,8 @@ export default function SendPaymentScreen({navigation}: Props) {
                   key={key}
                   style={styles.key}
                   onPress={() => onKeyPress(key)}
-                  activeOpacity={0.55}>
+                  activeOpacity={0.55}
+                >
                   <Text style={styles.keyText}>{key}</Text>
                 </TouchableOpacity>
               ))}
@@ -408,14 +495,25 @@ export default function SendPaymentScreen({navigation}: Props) {
           style={[styles.payButton, !canPay && styles.payButtonDisabled]}
           onPress={handleInitiateSend}
           disabled={!canPay}
-          activeOpacity={0.85}>
+          activeOpacity={0.85}
+        >
           {sending ? (
             <ActivityIndicator color={colors.background} />
           ) : (
-            <Text style={styles.payButtonText}>Pay</Text>
+            <Text style={styles.payButtonText}>
+              Pay {amount || '0'} {selectedToken}
+            </Text>
           )}
         </TouchableOpacity>
 
+        <SwapFundingModal
+          intent={fundingIntent}
+          onClose={() => setFundingIntent(null)}
+          onPrepared={result => {
+            setFundingIntent(null);
+            acceptPreview(result);
+          }}
+        />
         {balanceCheckData && (
           <ConfirmPaymentModal
             visible={confirmModalVisible}
@@ -423,19 +521,46 @@ export default function SendPaymentScreen({navigation}: Props) {
             onCancel={() => setConfirmModalVisible(false)}
             recipient={resolvedAddress || ''}
             recipientUsername={resolvedUsername}
-            amountWei={ethers.parseEther(amount || '0')} // Only used for native rendering fallback
-            gasCostWei={balanceCheckData.gasCostWei}
+            amountAtomic={
+              preview
+                ? parseAtomic(
+                    preview.intent.amount,
+                    preview.intent.mint ? 6 : 9,
+                  )
+                : 0n
+            }
+            feeLamports={balanceCheckData.feeLamports}
+            reviewDetails={
+              preview
+                ? [
+                    preview.intent.fiatAmount
+                      ? `INR ${preview.intent.fiatAmount} • Price data by CoinGecko`
+                      : '',
+                    preview.routeExpiresAt
+                      ? `Input mint: ${preview.inputMint} • Exact input; excess output stays in your wallet. On-chain data provided by GeckoTerminal.`
+                      : '',
+                    'Review expires in 30 seconds',
+                  ]
+                    .filter(Boolean)
+                    .join('\n')
+                : undefined
+            }
+            inputDescription={
+              preview?.routeExpiresAt
+                ? `${preview.inputAmount} ${preview.inputSymbol}`
+                : undefined
+            }
             loading={sending}
-            tokenSymbol={selectedToken}
-            displayAmount={amount}
+            tokenSymbol={preview?.intent.mint ? 'USDC' : 'SOL'}
+            displayAmount={preview?.intent.amount || amount}
           />
         )}
         {balanceCheckData && (
           <InsufficientBalanceModal
             visible={insufficientModalVisible}
             onClose={() => setInsufficientModalVisible(false)}
-            requiredWei={balanceCheckData.requiredTotal}
-            currentBalanceWei={balanceCheckData.balance}
+            requiredLamports={balanceCheckData.requiredTotal}
+            currentBalanceLamports={balanceCheckData.balance}
             userAddress={address || ''}
           />
         )}
@@ -446,7 +571,8 @@ export default function SendPaymentScreen({navigation}: Props) {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <AmbientBackground />
       <ScrollView
         style={styles.scrollView}
@@ -458,27 +584,44 @@ export default function SendPaymentScreen({navigation}: Props) {
           },
         ]}
         showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled">
-
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.header}>
           <Text style={styles.pageTitle}>Send</Text>
-          <Text style={styles.pageSubtitle}>Pay a TapPay handle or a wallet address.</Text>
+          <Text style={styles.pageSubtitle}>
+            Pay a TapPay handle or a wallet address.
+          </Text>
         </View>
 
         <View style={styles.modeToggle}>
           <TouchableOpacity
-            style={[styles.modeTab, mode === 'username' && styles.modeTabActive]}
+            style={[
+              styles.modeTab,
+              mode === 'username' && styles.modeTabActive,
+            ]}
             onPress={() => switchMode('username')}
-            activeOpacity={0.7}>
-            <Text style={[styles.modeTabText, mode === 'username' && styles.modeTabTextActive]}>
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.modeTabText,
+                mode === 'username' && styles.modeTabTextActive,
+              ]}
+            >
               @Username
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.modeTab, mode === 'address' && styles.modeTabActive]}
             onPress={() => switchMode('address')}
-            activeOpacity={0.7}>
-            <Text style={[styles.modeTabText, mode === 'address' && styles.modeTabTextActive]}>
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.modeTabText,
+                mode === 'address' && styles.modeTabTextActive,
+              ]}
+            >
               Address
             </Text>
           </TouchableOpacity>
@@ -495,7 +638,9 @@ export default function SendPaymentScreen({navigation}: Props) {
               placeholder="Enter username"
               placeholderTextColor={colors.textSubtle}
               value={usernameInput}
-              onChangeText={(text) => {
+              onChangeText={text => {
+                searchEpoch.current++;
+                setSearching(false);
                 setUsernameInput(text);
                 setResolvedAddress(null);
                 setResolvedUsername(null);
@@ -508,7 +653,8 @@ export default function SendPaymentScreen({navigation}: Props) {
               style={styles.searchBtn}
               onPress={handleSearchUsername}
               disabled={searching}
-              activeOpacity={0.7}>
+              activeOpacity={0.7}
+            >
               {searching ? (
                 <ActivityIndicator color={colors.background} size="small" />
               ) : (
@@ -519,14 +665,14 @@ export default function SendPaymentScreen({navigation}: Props) {
         ) : (
           <View style={styles.inputRow}>
             <View style={styles.inputPrefix}>
-              <Text style={styles.inputPrefixText}>0x</Text>
+              <Text style={styles.inputPrefixText}>◎</Text>
             </View>
             <TextInput
               style={styles.recipientInput}
               placeholder="Enter wallet address"
               placeholderTextColor={colors.textSubtle}
               value={addressInput}
-              onChangeText={(text) => {
+              onChangeText={text => {
                 setAddressInput(text);
                 setResolvedAddress(null);
               }}
@@ -538,7 +684,8 @@ export default function SendPaymentScreen({navigation}: Props) {
               style={styles.searchBtn}
               onPress={handleValidateAddress}
               disabled={searching}
-              activeOpacity={0.7}>
+              activeOpacity={0.7}
+            >
               <Text style={styles.searchBtnText}>Verify</Text>
             </TouchableOpacity>
           </View>
@@ -547,32 +694,48 @@ export default function SendPaymentScreen({navigation}: Props) {
     </KeyboardAvoidingView>
   );
 }
-
 function createStyles(colors: AppColors, isDark: boolean) {
   const glass = isDark ? 'rgba(255,255,255,0.08)' : colors.surfaceSolid;
   const glassStrong = isDark ? 'rgba(255,255,255,0.16)' : colors.surfaceSolid;
   const rim = isDark ? 'rgba(255,255,255,0.18)' : colors.border;
   return StyleSheet.create({
-    container: {flex: 1, backgroundColor: colors.background},
-    scrollView: {flex: 1},
-    content: {padding: 20, paddingBottom: 120},
-    header: {marginBottom: 18},
-    pageTitle: {fontSize: 34, fontWeight: '700', color: colors.text, letterSpacing: 0.4},
-    pageSubtitle: {fontSize: 15, color: colors.textMuted, marginTop: 4},
+    container: { flex: 1, backgroundColor: colors.background },
+    scrollView: { flex: 1 },
+    content: { padding: 20, paddingBottom: 120 },
+    header: { marginBottom: 18 },
+    pageTitle: {
+      fontSize: 30,
+      fontWeight: '700',
+      color: colors.text,
+      letterSpacing: 0.4,
+    },
+    pageSubtitle: { fontSize: 13, color: colors.textMuted, marginTop: 4 },
     modeToggle: {
       flexDirection: 'row',
-      backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : colors.surfaceElevated,
+      backgroundColor: isDark
+        ? 'rgba(255,255,255,0.08)'
+        : colors.surfaceElevated,
       borderRadius: 22,
       padding: 3,
       marginBottom: 24,
       borderWidth: 1,
       borderColor: rim,
     },
-    modeTab: {flex: 1, paddingVertical: 11, borderRadius: 19, alignItems: 'center'},
-    modeTabActive: {backgroundColor: glassStrong},
-    modeTabText: {fontSize: 14, fontWeight: '600', color: colors.textMuted},
-    modeTabTextActive: {color: colors.text, fontWeight: '700'},
-    sectionLabel: {fontSize: 13, color: colors.textMuted, marginBottom: 8, marginLeft: 4},
+    modeTab: {
+      flex: 1,
+      paddingVertical: 11,
+      borderRadius: 19,
+      alignItems: 'center',
+    },
+    modeTabActive: { backgroundColor: glassStrong },
+    modeTabText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
+    modeTabTextActive: { color: colors.text, fontWeight: '700' },
+    sectionLabel: {
+      fontSize: 13,
+      color: colors.textMuted,
+      marginBottom: 8,
+      marginLeft: 4,
+    },
     inputRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -583,36 +746,129 @@ function createStyles(colors: AppColors, isDark: boolean) {
       marginBottom: 16,
       paddingRight: 6,
     },
-    inputPrefix: {paddingLeft: 18, paddingRight: 4, paddingVertical: 14},
-    inputPrefixText: {fontSize: 17, fontWeight: '600', color: colors.textMuted},
-    recipientInput: {flex: 1, fontSize: 17, paddingHorizontal: 8, paddingVertical: 14, backgroundColor: 'transparent', color: colors.text},
-    searchBtn: {paddingHorizontal: 16, height: 36, justifyContent: 'center', backgroundColor: colors.text, borderRadius: 18},
-    searchBtnText: {fontSize: 14, fontWeight: '600', color: colors.background},
-    payRoot: {flex: 1, backgroundColor: colors.background, paddingHorizontal: 20},
-    payHeader: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8},
-    closeBtn: {width: 36, height: 36, borderRadius: 18, backgroundColor: glassStrong, borderWidth: 1, borderColor: rim, alignItems: 'center', justifyContent: 'center'},
-    closeBtnSpacer: {width: 36},
-    payHeaderCenter: {alignItems: 'center', flex: 1},
-    avatar: {width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceElevated, alignItems: 'center', justifyContent: 'center', marginBottom: 6},
-    avatarText: {fontSize: 18, fontWeight: '600', color: colors.text},
-    payHeaderTitle: {fontSize: 17, fontWeight: '600', color: colors.text},
-    payHeaderBalance: {marginTop: 3, fontSize: 13, color: colors.textMuted},
-    amountStage: {flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12},
-    bigAmount: {fontSize: 64, fontWeight: '700', color: colors.text, letterSpacing: -1.5, maxWidth: '100%'},
-    currencyRow: {marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center'},
-    currencyText: {fontSize: 16, fontWeight: '600', color: colors.textMuted},
-    gasHint: {fontSize: 12, color: colors.textSubtle},
-    addrHint: {marginTop: 10, fontSize: 12, color: colors.textMuted, fontFamily: 'monospace'},
-    tokenPill: {paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: rim, backgroundColor: glass},
-    tokenPillActive: {borderColor: colors.text, backgroundColor: colors.text},
-    tokenPillText: {fontSize: 14, fontWeight: '600', color: colors.textMuted},
-    tokenPillTextActive: {color: colors.background},
-    keypad: {paddingBottom: 8},
-    keypadRow: {flexDirection: 'row', justifyContent: 'space-between'},
-    key: {width: '33.33%', height: 64, alignItems: 'center', justifyContent: 'center'},
-    keyText: {fontSize: 30, fontWeight: '400', color: colors.text},
-    payButton: {backgroundColor: colors.text, borderRadius: 28, minHeight: 56, alignItems: 'center', justifyContent: 'center', marginTop: 8},
-    payButtonDisabled: {opacity: 0.35},
-    payButtonText: {fontSize: 17, fontWeight: '600', color: colors.background},
+    inputPrefix: { paddingLeft: 18, paddingRight: 4, paddingVertical: 14 },
+    inputPrefixText: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    recipientInput: {
+      flex: 1,
+      fontSize: 15,
+      paddingHorizontal: 8,
+      paddingVertical: 14,
+      backgroundColor: 'transparent',
+      color: colors.text,
+    },
+    searchBtn: {
+      paddingHorizontal: 16,
+      height: 36,
+      justifyContent: 'center',
+      backgroundColor: colors.text,
+      borderRadius: 18,
+    },
+    searchBtnText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.background,
+    },
+    payRoot: {
+      flex: 1,
+      backgroundColor: colors.background,
+      paddingHorizontal: 20,
+    },
+    payHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 8,
+    },
+    closeBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: glassStrong,
+      borderWidth: 1,
+      borderColor: rim,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    closeBtnSpacer: { width: 36 },
+    payHeaderCenter: { alignItems: 'center', flex: 1 },
+    avatar: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: colors.surfaceElevated,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 6,
+    },
+    avatarText: { fontSize: 16, fontWeight: '600', color: colors.text },
+    payHeaderTitle: { fontSize: 15, fontWeight: '600', color: colors.text },
+    payHeaderBalance: { marginTop: 3, fontSize: 13, color: colors.textMuted },
+    amountStage: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 12,
+    },
+    bigAmount: {
+      fontSize: 56,
+      fontWeight: '700',
+      color: colors.text,
+      letterSpacing: -1.5,
+      maxWidth: '100%',
+    },
+    currencyRow: {
+      marginTop: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      flexWrap: 'wrap',
+      justifyContent: 'center',
+    },
+    currencyText: { fontSize: 14, fontWeight: '600', color: colors.textMuted },
+    gasHint: { fontSize: 12, color: colors.textSubtle },
+    addrHint: {
+      marginTop: 10,
+      fontSize: 12,
+      color: colors.textMuted,
+      fontFamily: 'monospace',
+    },
+    tokenPill: {
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: rim,
+      backgroundColor: glass,
+    },
+    tokenPillActive: { borderColor: colors.text, backgroundColor: colors.text },
+    tokenPillText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
+    tokenPillTextActive: { color: colors.background },
+    keypad: { paddingBottom: 8 },
+    keypadRow: { flexDirection: 'row', justifyContent: 'space-between' },
+    key: {
+      width: '33.33%',
+      height: 64,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    keyText: { fontSize: 26, fontWeight: '400', color: colors.text },
+    payButton: {
+      backgroundColor: colors.text,
+      borderRadius: 28,
+      minHeight: 56,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 8,
+    },
+    payButtonDisabled: { opacity: 0.35 },
+    payButtonText: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.background,
+    },
   });
 }

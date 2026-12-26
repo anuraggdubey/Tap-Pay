@@ -2,8 +2,8 @@ import React from 'react';
 
 const ITEMS = [
   'NFC TAP PAY',
-  'MULTI-CHAIN',
-  'MONAD · STELLAR · SOLANA · BASE',
+  'SOLANA',
+  'SOLANA · SEEKER · COINGECKO',
   'FAST FINALITY',
   'NON-CUSTODIAL',
   'ANDROID HCE',

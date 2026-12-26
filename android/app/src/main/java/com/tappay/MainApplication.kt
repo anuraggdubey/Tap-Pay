@@ -18,6 +18,7 @@ class MainApplication : Application(), ReactApplication {
         PackageList(this).packages.apply {
           add(HcePackage())
           add(DeviceAuthPackage())
+          add(com.tappay.qr.PaymentQrScannerPackage())
           add(TapNfcReaderPackage())
         },
     )

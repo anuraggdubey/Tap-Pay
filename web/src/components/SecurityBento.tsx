@@ -27,19 +27,19 @@ export const SecurityBento: React.FC = () => {
           <h2 className="phantom-section-title is-dark">
             Controlled by you,
             <br />
-            secured by <span style={{ display: 'inline-flex', verticalAlign: 'middle', padding: '0 8px' }}>
+            approved in <span style={{ display: 'inline-flex', verticalAlign: 'middle', padding: '0 8px' }}>
               <Lock size={48} color="#10B981" />
-            </span> Keystore.
+            </span> your wallet.
           </h2>
 
           <a
-            href="https://monadscan.com/address/0x03907aE845E016f5F1605BAE4e6392C3491e03f1"
+            href="https://docs.solanamobile.com"
             target="_blank"
             rel="noopener noreferrer"
             className="phantom-see-more"
             style={{ background: 'rgba(255, 255, 255, 0.12)', color: '#FFFDF8' }}
           >
-            <span>View Contracts</span>
+            <span>Solana Mobile</span>
             <ArrowUpRight size={16} />
           </a>
         </div>
@@ -140,7 +140,7 @@ export const SecurityBento: React.FC = () => {
                     marginBottom: '12px',
                   }}
                 >
-                  ANDROID KEYSTORE
+                  WALLET AUTHORIZATION
                 </div>
                 <h3
                   style={{
@@ -154,7 +154,7 @@ export const SecurityBento: React.FC = () => {
                   Private keys never leave your physical device.
                 </h3>
                 <p style={{ color: 'var(--text-dark-subtle)', fontSize: '15px', lineHeight: 1.6, marginBottom: '24px' }}>
-                  Keys are generated using standard ethers.js curves and sealed in the hardware Secure Element via react-native-keychain.
+                  On Seeker, the wallet signs. TapPay never holds the key. CoinGecko is credited wherever a price is shown.
                 </p>
               </div>
 
@@ -207,7 +207,7 @@ export const SecurityBento: React.FC = () => {
                     marginBottom: '12px',
                   }}
                 >
-                  MULTI-CHAIN
+                  SOLANA
                 </div>
                 <h3
                   style={{
@@ -218,7 +218,7 @@ export const SecurityBento: React.FC = () => {
                     marginBottom: '16px',
                   }}
                 >
-                  Publicly deployed &amp; verified smart contracts.
+                  Pay in SOL or USDC. CoinGecko prices the rest.
                 </h3>
               </div>
 
@@ -231,12 +231,12 @@ export const SecurityBento: React.FC = () => {
                     fontSize: '12px',
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: 'var(--accent-bright)', marginBottom: '4px' }}>TapPayLedger.sol</div>
+                  <div style={{ fontWeight: 700, color: 'var(--accent-bright)', marginBottom: '4px' }}>USDC on Solana</div>
                   <div style={{ fontFamily: 'monospace', color: 'var(--text-dark-subtle)', wordBreak: 'break-all' }}>
-                    0x5B177FEF554dA84A86be62E45fb49BB52e6D6838
+                    EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
                   </div>
                   <button
-                    onClick={() => copyAddress('0x5B177FEF554dA84A86be62E45fb49BB52e6D6838', 'ledger')}
+                    onClick={() => copyAddress('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'ledger')}
                     style={{
                       marginTop: '8px',
                       fontSize: '11px',
@@ -260,12 +260,12 @@ export const SecurityBento: React.FC = () => {
                     fontSize: '12px',
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: 'var(--violet)', marginBottom: '4px' }}>UsernameRegistry.sol</div>
+                  <div style={{ fontWeight: 700, color: 'var(--violet)', marginBottom: '4px' }}>Wrapped SOL</div>
                   <div style={{ fontFamily: 'monospace', color: 'var(--text-dark-subtle)', wordBreak: 'break-all' }}>
-                    0xEebB05F9AF06908eCb7bFa5F916Dde1EEa231aDD
+                    So11111111111111111111111111111111111111112
                   </div>
                   <button
-                    onClick={() => copyAddress('0xEebB05F9AF06908eCb7bFa5F916Dde1EEa231aDD', 'registry')}
+                    onClick={() => copyAddress('So11111111111111111111111111111111111111112', 'registry')}
                     style={{
                       marginTop: '8px',
                       fontSize: '11px',

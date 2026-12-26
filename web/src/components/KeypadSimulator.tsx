@@ -84,7 +84,7 @@ export const KeypadSimulator: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#836ef9' }} />
                 <span style={{ fontSize: '15px', color: '#e2e4ed' }}>
-                  Decentralized registry mapped to EVM addresses
+                  Wallet-verified handles mapped to Solana addresses
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -169,7 +169,7 @@ export const KeypadSimulator: React.FC = () => {
                     color: '#ffffff',
                   }}
                 >
-                  {val} <span style={{ fontSize: '20px', color: '#836ef9' }}>MON</span>
+                  {val} <span style={{ fontSize: '20px', color: '#836ef9' }}>SOL</span>
                 </div>
               </div>
 
@@ -188,7 +188,7 @@ export const KeypadSimulator: React.FC = () => {
                   <CheckCircle2 size={36} style={{ margin: '0 auto 10px' }} />
                   <div style={{ fontSize: '16px', fontWeight: 800 }}>Payment Sent!</div>
                   <div style={{ fontSize: '12px', color: '#e2e4ed', marginTop: '4px' }}>
-                    {val} MON sent to @{targetUser}
+                    {val} SOL sent to @{targetUser}
                   </div>
                 </div>
               ) : (
@@ -240,7 +240,7 @@ export const KeypadSimulator: React.FC = () => {
                     style={{ width: '100%', padding: '14px', borderRadius: '16px' }}
                   >
                     <Send size={18} />
-                    <span>Send {val} MON to @{targetUser}</span>
+                    <span>Send {val} SOL to @{targetUser}</span>
                   </button>
                 </>
               )}

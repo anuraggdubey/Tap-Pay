@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="230" height="48" viewBox="0 0 230 48" role="img" aria-label="TapPay">
+  <style>path,text{fill:#0d0f11}@media(prefers-color-scheme:dark){path,text{fill:#fff}}</style>
+  <path transform="translate(0 2) scale(.44)" d="M4 8H96L84.4 33H15.6ZM40.8 39H66V68L48.6 87H31.2L40.8 68Z"/>
+  <text x="53" y="36" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="800" letter-spacing="-1.8">TapPay</text>
+</svg>

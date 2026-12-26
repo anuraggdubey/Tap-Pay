@@ -1,19 +1,16 @@
-import React, { useState, FormEvent, useEffect } from 'react';
+import React, { useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { joinWaitlist } from '../services/waitlist';
-import { PlayBentoGrid } from '../components/PlayBentoGrid';
 import { Turnstile } from '../components/Turnstile';
-import { runWaitlistPageMotion } from '../motion/initScrollAnimations';
-import '../styles/waitlist.css';
 
 const MARQUEE_ITEMS = [
   'EARLY ACCESS',
   'NFC TAP PAY',
-  'MULTI-CHAIN',
+  'SOLANA',
   'ANDROID BUILD',
-  'NO APK YET',
-  'JOIN THE QUEUE',
+  'SOLANA DEVNET',
+  'PRODUCT UPDATES',
 ];
 
 export default function WaitlistPage() {
@@ -25,8 +22,6 @@ export default function WaitlistPage() {
   const [token, setToken] = useState('');
   const [captchaVersion, setCaptchaVersion] = useState(0);
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '';
-
-  useEffect(() => runWaitlistPageMotion(), []);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -53,22 +48,20 @@ export default function WaitlistPage() {
       <div className="waitlist-shell">
         <header className="waitlist-topbar">
           <Link to="/" className="waitlist-logo">
-            <svg width="26" height="30" viewBox="0 0 512 512" fill="none" aria-hidden>
-              <circle cx="200" cy="120" r="62" fill="currentColor" />
-              <circle cx="340" cy="215" r="44" fill="currentColor" opacity="0.6" />
-              <circle cx="200" cy="400" r="72" fill="currentColor" />
-              <path
-                d="M200 182 C200 215, 240 215, 340 215"
-                stroke="currentColor"
-                strokeWidth="52"
-                strokeLinecap="round"
-                fill="none"
-              />
-              <path d="M200 328 L200 182" stroke="currentColor" strokeWidth="52" strokeLinecap="round" fill="none" />
+            <svg
+              width="28"
+              height="30"
+              viewBox="0 0 100 100"
+              fill="currentColor"
+              aria-hidden
+            >
+              <path d="M4 8H96L84.4 33H15.6ZM40.8 39H66V68L48.6 87H31.2L40.8 68Z" />
             </svg>
             tappay
           </Link>
-          <Link to="/" className="waitlist-back">← Back to site</Link>
+          <Link to="/" className="waitlist-back">
+            ← Back to site
+          </Link>
         </header>
 
         <div className="waitlist-marquee-wrap" aria-hidden>
@@ -79,19 +72,16 @@ export default function WaitlistPage() {
           </div>
         </div>
 
-        <div className="waitlist-grid">
+        <div className="waitlist-main">
           <div>
             <h1 className="waitlist-headline">
-              <em>Waitlist</em>
-              Be first to tap
-              <br />
-              on every chain.
+              <em>Keep in touch.</em>
+              Good things ahead.
             </h1>
             <p className="waitlist-lede">
-              The APK isn&apos;t public yet. Drop your name and email — we&apos;ll send you the download link and launch
-              notes the day we ship. No spam, just the tap.
+              Get occasional TapPay updates. The Android devnet build is already
+              available from the download page.
             </p>
-
           </div>
 
           <div className="waitlist-form-panel">
@@ -99,12 +89,18 @@ export default function WaitlistPage() {
               <div className="waitlist-success">
                 <div className="waitlist-success-icon">✓</div>
                 <h3>Check your inbox.</h3>
-                <p>We sent a confirmation link to your email. Click it to finish joining. The link expires in 24 hours.</p>
+                <p>
+                  We sent a confirmation link to your email. Click it to finish
+                  joining. The link expires in 24 hours.
+                </p>
               </div>
             ) : (
               <>
                 <h2>Join waitlist</h2>
-                <p>Name + email. That&apos;s it. We&apos;ll notify you when TapPay goes live on Android.</p>
+                <p>
+                  Name + email. We&apos;ll keep you posted on what&apos;s next
+                  for TapPay.
+                </p>
                 <form onSubmit={onSubmit}>
                   <div className="waitlist-field">
                     <label htmlFor="waitlist-name">Full name</label>
@@ -115,7 +111,7 @@ export default function WaitlistPage() {
                       autoComplete="name"
                       placeholder="Anurag Dubey"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={e => setName(e.target.value)}
                       required
                       minLength={2}
                       maxLength={100}
@@ -132,18 +128,32 @@ export default function WaitlistPage() {
                       autoComplete="email"
                       placeholder="you@email.com"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={e => setEmail(e.target.value)}
                       required
                       disabled={loading}
                     />
                   </div>
                   {siteKey ? (
-                    <Turnstile key={captchaVersion} siteKey={siteKey} onToken={setToken} />
+                    <Turnstile
+                      key={captchaVersion}
+                      siteKey={siteKey}
+                      onToken={setToken}
+                    />
                   ) : (
-                    <p role="alert">Waitlist signup is currently unavailable.</p>
+                    <p role="alert">
+                      Waitlist signup is currently unavailable.
+                    </p>
                   )}
-                  {error && <p className="waitlist-error" role="alert">{error}</p>}
-                  <button type="submit" className="waitlist-submit" disabled={loading || !token || !siteKey}>
+                  {error && (
+                    <p className="waitlist-error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    className="waitlist-submit"
+                    disabled={loading || !token || !siteKey}
+                  >
                     {loading ? (
                       <>
                         <Loader2 size={18} className="spin" />
@@ -158,16 +168,13 @@ export default function WaitlistPage() {
                   </button>
                 </form>
                 <p className="waitlist-fine">
-                  By joining, you agree to receive a confirmation email and one launch email from TapPay. You are only added
-                  after you confirm. Stored securely in our Supabase backend.
+                  By joining, you agree to receive a confirmation email and one
+                  launch email from TapPay. You are only added after you
+                  confirm. Stored securely in our Supabase backend.
                 </p>
               </>
             )}
           </div>
-        </div>
-
-        <div style={{ marginTop: 56 }} className="waitlist-bento-motion">
-          <PlayBentoGrid variant="waitlist" />
         </div>
       </div>
 

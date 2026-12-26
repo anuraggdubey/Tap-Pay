@@ -581,7 +581,7 @@ export function ExternalLinkIcon({size = 16, color = '#8E8E93'}: {size?: number;
   );
 }
 
-// 16. Faucet / Droplet Icon (Clean Monad Faucet token symbol)
+// 16. Faucet / Droplet Icon (Clean Solana Faucet token symbol)
 export function FaucetIcon({size = 18, color = '#FFFFFF'}: {size?: number; color?: string}) {
   const s = size;
   return (
@@ -601,7 +601,7 @@ export function FaucetIcon({size = 18, color = '#FFFFFF'}: {size?: number; color
   );
 }
 
-// 17. Explorer / Compass Icon (Clean Monad Block Explorer symbol)
+// 17. Explorer / Compass Icon (Clean Solana Block Explorer symbol)
 export function ExplorerIcon({size = 18, color = '#FFFFFF'}: {size?: number; color?: string}) {
   const s = size;
   return (

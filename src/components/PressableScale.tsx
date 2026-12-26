@@ -3,7 +3,7 @@
  * scale 0.97 in ~110ms ease-out. Feedback purpose only — used tens of times/day.
  */
 
-import React, {useCallback, useRef} from 'react';
+import React, { useCallback, useRef } from 'react';
 import {
   Animated,
   Pressable,
@@ -11,7 +11,7 @@ import {
   ViewStyle,
   GestureResponderEvent,
 } from 'react-native';
-import {motion} from '../theme';
+import { motion } from '../theme';
 
 type Props = {
   children: React.ReactNode;
@@ -20,10 +20,12 @@ type Props = {
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
-  hitSlop?: number | {top?: number; bottom?: number; left?: number; right?: number};
-  accessibilityRole?: 'button' | 'link' | 'none';
+  hitSlop?:
+    | number
+    | { top?: number; bottom?: number; left?: number; right?: number };
+  accessibilityRole?: 'button' | 'link' | 'tab' | 'none';
   accessibilityLabel?: string;
-  accessibilityState?: {selected?: boolean; disabled?: boolean};
+  accessibilityState?: { selected?: boolean; disabled?: boolean };
   testID?: string;
   scaleTo?: number;
 };
@@ -74,14 +76,16 @@ export default function PressableScale({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={accessibilityState}
       testID={testID}
-      style={style}>
+      style={style}
+    >
       <Animated.View
         style={[
           // Do not force flex:1 — that collapses height (and hides labels)
           // when the parent has no explicit size (e.g. segmented controls).
           contentStyle,
-          {transform: [{scale}], opacity: disabled ? 0.45 : 1},
-        ]}>
+          { transform: [{ scale }], opacity: disabled ? 0.45 : 1 },
+        ]}
+      >
         {children}
       </Animated.View>
     </Pressable>

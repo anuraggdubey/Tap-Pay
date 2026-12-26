@@ -13,7 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const INLINED = ['TAPPAY_SUPABASE_URL', 'TAPPAY_SUPABASE_ANON_KEY'];
+const INLINED = ['TAPPAY_SUPABASE_URL', 'TAPPAY_SUPABASE_ANON_KEY', 'SOLANA_CLUSTER', 'SOLANA_RPC_URL', 'PRICE_PROXY_URL', 'TAPPAY_APP_URL'];
 
 /** Fill unset INLINED variables from <repo>/.env (simple KEY=VALUE lines; shell values win). */
 function loadAppEnv(envFile = path.join(__dirname, '..', '.env')) {

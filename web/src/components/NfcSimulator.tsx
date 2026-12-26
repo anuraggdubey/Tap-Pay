@@ -38,7 +38,7 @@ export const NfcSimulator: React.FC = () => {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [senderBal, setSenderBal] = useState(142.5);
   const [receiverBal, setReceiverBal] = useState(8.0);
-  const [txHash, setTxHash] = useState('0x5b17...6838');
+  const [txHash, setTxHash] = useState('3nF2...9kPq');
 
   // Simulated tap cursor indicators on each phone
   const [senderCursor, setSenderCursor] = useState<{ x: number; y: number; visible: boolean; tapped: boolean }>({
@@ -143,7 +143,7 @@ export const NfcSimulator: React.FC = () => {
       const num = parseFloat(amount) || 2.5;
       setSenderBal(+(142.5 - num).toFixed(2));
       setReceiverBal(+(8.0 + num).toFixed(2));
-      setTxHash('0x' + Math.random().toString(16).slice(2, 10) + '...6838');
+      setTxHash(Math.random().toString(36).slice(2, 6) + '…' + Math.random().toString(36).slice(2, 6));
     }
 
     // Step progression timer
@@ -265,7 +265,7 @@ export const NfcSimulator: React.FC = () => {
                     color: 'var(--text-dark)',
                   }}
                 />
-                <span style={{ fontSize: '13px', fontWeight: 700, color: '#10B981' }}>MON</span>
+                <span style={{ fontSize: '13px', fontWeight: 700, color: '#10B981' }}>SOL</span>
               </div>
 
               {/* Quick Presets */}
@@ -344,7 +344,7 @@ export const NfcSimulator: React.FC = () => {
           <div className="sim-flow-steps-tracker">
             {[
               { id: 'home' as DemoPhase, num: '1', title: '1. Home (Send & Receive NFC)' },
-              { id: 'setup' as DemoPhase, num: '2', title: `2. Sender Enters ${amount} MON` },
+              { id: 'setup' as DemoPhase, num: '2', title: `2. Sender Enters ${amount} SOL` },
               { id: 'approaching' as DemoPhase, num: '3', title: '3. Tap Phones: Bring Close (<4cm)' },
               { id: 'broadcasting' as DemoPhase, num: '4', title: '4. Transmitting & Chain Consensus' },
               { id: 'settled' as DemoPhase, num: '5', title: '5. Payment Successful (Dual GPay)' },
@@ -396,7 +396,7 @@ export const NfcSimulator: React.FC = () => {
                     <span>9:41</span>
                     <div className="status-chip">
                       <span className="chip-dot" />
-                      <span>Multi-Chain</span>
+                      <span>Solana</span>
                     </div>
                     <div className="status-icons">
                       <Wifi size={12} />
@@ -427,7 +427,7 @@ export const NfcSimulator: React.FC = () => {
                         typedAmount={typedAmount}
                         activeKey={activeKey}
                         availableBalance={senderBal.toFixed(4)}
-                        addressShort="0x1a70…1A4E"
+                        addressShort="7xKX…gAsU"
                         primaryLabel="Ready to Tap"
                         primaryTapped={senderCursor.tapped}
                       />
@@ -436,9 +436,9 @@ export const NfcSimulator: React.FC = () => {
                     {(phase === 'approaching' || phase === 'broadcasting') && (
                       <TapPayMockNfcSession
                         title="Phones in range"
-                        subtitle={`Sending ${amount} MON`}
+                        subtitle={`Sending ${amount} SOL`}
                         peerName="@misbah (Receiver)"
-                        peerAddr="0xEebB…1aDD"
+                        peerAddr="9cQm…n8sT"
                         peerLetter="M"
                         statusLine={
                           phase === 'broadcasting'
@@ -455,7 +455,7 @@ export const NfcSimulator: React.FC = () => {
                         headline="Payment successful"
                         subline="Paid to @misbah via NFC"
                         rows={[
-                          { label: 'Balance', value: `${senderBal.toFixed(2)} MON` },
+                          { label: 'Balance', value: `${senderBal.toFixed(2)} SOL` },
                           { label: 'Finality', value: '~0.8s' },
                           { label: 'Tx', value: txHash },
                         ]}
@@ -538,7 +538,7 @@ export const NfcSimulator: React.FC = () => {
                     <span>9:41</span>
                     <div className="status-chip">
                       <span className="chip-dot" />
-                      <span>Multi-Chain</span>
+                      <span>Solana</span>
                     </div>
                     <div className="status-icons">
                       <Wifi size={12} />
@@ -554,7 +554,7 @@ export const NfcSimulator: React.FC = () => {
                           compact
                           username="@misbah"
                           avatarLetter="M"
-                          cardNumber="0xEebB •••• 1aDD"
+                          cardNumber="9cQm •••• n8sT"
                           receiveActive={receiverCursor.tapped}
                           showTransactions={false}
                           footerTip='Tap "Receive Tap" to listen'
@@ -569,9 +569,9 @@ export const NfcSimulator: React.FC = () => {
                       <TapPayMockNfcSession
                         badge="NFC TOUCH"
                         title="Receiving from @anurag"
-                        subtitle={`+${amount} MON incoming`}
+                        subtitle={`+${amount} SOL incoming`}
                         peerName="@anurag (Sender)"
-                        peerAddr="0x1406…Fa002"
+                        peerAddr="3bWp…r4uD"
                         peerLetter="A"
                         statusLine={
                           phase === 'broadcasting'
@@ -588,7 +588,7 @@ export const NfcSimulator: React.FC = () => {
                         headline="Payment received"
                         subline="From @anurag via NFC"
                         rows={[
-                          { label: 'Balance', value: `${receiverBal.toFixed(2)} MON` },
+                          { label: 'Balance', value: `${receiverBal.toFixed(2)} SOL` },
                           { label: 'HCE', value: 'Verified' },
                           { label: 'Tx', value: txHash },
                         ]}
@@ -653,13 +653,13 @@ export const NfcSimulator: React.FC = () => {
                     Atomic Settlement Confirmed (~0.82s)
                   </div>
                   <div style={{ fontSize: '11px', color: '#15803D', fontFamily: 'monospace' }}>
-                    TxHash: {txHash} · Gas: ~0.0004 MON · Chain ID: 143
+                    TxHash: {txHash} · Fee paid in SOL · Solana devnet
                   </div>
                 </div>
               </div>
 
               <a
-                href="https://monadscan.com"
+                href="https://explorer.solana.com"
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{

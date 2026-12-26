@@ -22,8 +22,8 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(manifest = Config.NONE, sdk = 28)
 public class NFCTagType4Test {
-  private static final String ORIGINAL = "tappay://tap/0x1111111111111111111111111111111111111111";
-  private static final String REPLACEMENT = "tappay://tap/0x2222222222222222222222222222222222222222";
+  private static final String ORIGINAL = "solana:11111111111111111111111111111111?amount=1&reference=So11111111111111111111111111111111111111112&cluster=devnet";
+  private static final String REPLACEMENT = "solana:So11111111111111111111111111111111111111112?amount=2&reference=11111111111111111111111111111111&cluster=devnet";
   private PrefManager preferences;
   private HceViewModel model;
   private NFCTagType4 tag;

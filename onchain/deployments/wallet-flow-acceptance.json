@@ -1,0 +1,82 @@
+{
+  "checkedAt": "2026-12-11T12:30:26.521Z",
+  "cluster": "devnet",
+  "owner": "4nwwTbvwFq6raKAwFLDuxByAAd2cvxvM18xuJyW1CoWL",
+  "source": "5o4yk2Sw6Pazu2NvHFXPzPFw8cX1PWSFmyonmswrzGUo",
+  "solSignature": "4i5CL1W1HuE8n2e71oHZoEex8gSRkfc3uoeGUQ4th3dAwHjq4bh2apJZLshVJsJsY5ejBTpCtTs6P4pNnSXWzQaQ",
+  "tokenSignature": "3jWnJDGxwCrNViLvWN7vCfw2Po7w59iHFkMNCVK3U7aP14JTojHsYNKzSYd5V1UQWnY3fVdhsHyd1BbF1TgRRHMb",
+  "fixtureMint": "Arimtey5ZXWVwtpT9bQNuUYZERiBo2Le9NreuUeShDtt",
+  "tokenAmount": "1.25",
+  "fixtureIsUSDC": false,
+  "programPayment": {
+    "signature": "HhxT4GfoqAZEgaLkx5pn2cF6reKLpfU6DKaNHvzrvGypoyPEYTUX4nskzwSAGRTbfSMJ1nkVU8anWXHx8jfRREJ",
+    "reference": "9Sszs2ioXLn2CY3m5eCsVAD8H1xTDTDGh5YgkNEtUzmi",
+    "programReceipt": "8bcZ9nHdT3JYPjdwExoHYsWepGEtCWi8zGtHPPhFmVMa",
+    "recipient": "2DdaFAsmPLujHU7oP66FcTgBJQbSgLnzpG3K2ZkVtsvA",
+    "amount": "0.001",
+    "method": "username",
+    "receiptAndTransferVerified": true
+  },
+  "native": {
+    "createdWithFingerprint": true,
+    "username": "taplocal11dec",
+    "takenUsernameRejected": true,
+    "solAndSPLDepositsReceived": true,
+    "fullReceivedReceipt": true,
+    "usernamePaymentWithFingerprint": true,
+    "sentReceiptBothUsernames": true,
+    "logoutAndFingerprintUnlockPreservedThreeRows": true,
+    "passkeyProviderSheetOpened": true,
+    "passkeyProviderRequiresAnotherDevice": true,
+    "nativePRFRecoveryVerified": false,
+    "loggedOutNavigationReset": true,
+    "solanaJSONKeyImport": true,
+    "receiverSawUsernamePaymentAsReceived": true,
+    "phraseImportAfterFullReinstallRecoveredUsernameAndThreeRows": true,
+    "finalApkAddressPaymentWithFingerprint": true,
+    "audibleSpeechVerified": false
+  },
+  "addressPayment": {
+    "signature": "4YJJnG1HDnshSJyJQjPfVaPSWzgxXniq5zSCVtKMF6McUDj4BD4hMuchy2y7o6mJXu8Yieep1w3YeWCwJbQFv4EY",
+    "reference": "26Y9fhg8cUozDZkU7RgqCTjSyWPCoAQz8Krq8V3inap5",
+    "programReceipt": "6xAs7vp4271PRByk3aCSiEj5z2AQhhSYp54tmpU75QiY",
+    "recipient": "2DdaFAsmPLujHU7oP66FcTgBJQbSgLnzpG3K2ZkVtsvA",
+    "amount": "0.0001",
+    "method": "address",
+    "receiptAndTransferVerified": true
+  },
+  "testWalletIsPublicDevnetFixture": true,
+  "finalArtifact": {
+    "certificateSha256": "E5:D9:EE:77:2D:99:E0:58:33:80:B1:68:B8:ED:78:87:53:9C:AD:4D:85:45:79:6C:17:68:77:47:F9:06:AC:FF",
+    "keyAlias": "tappay",
+    "protection": "Windows current-user DPAPI and owner/SYSTEM directory ACL",
+    "portableBackupConfirmed": false,
+    "apkSha256": "bcacbf488f24a25f8ee7459414fcc9d181fe0d726beb864d363935071cf20cbb"
+  },
+  "verification": {
+    "verifiedAt": "2026-12-11T12:28:57.950Z",
+    "elfSha256": "995f0aac659cd71427759b804b8eac8c1a0a69e954faeeeacadca19f4ddbfa90",
+    "sourceSha256": "aa98fd35ff1580727972cf55a544d7dcb9cddec72a3e95bc3deaeb4a808de47e",
+    "checks": [
+      "compiled-program-tests",
+      "typecheck",
+      "protocol-and-idl-tests",
+      "jest",
+      "chain-removal",
+      "secret-scan",
+      "clippy",
+      "production-android-js-bundle"
+    ]
+  },
+  "previousApks": {
+    "usernamePayment": "f75ca892b1d1484c92bc2438fc9ee1df81850808af4f6c514d47fd8ae6879d3f",
+    "navigationAndImport": "1a575a11a27e14e6a21a873ca5ec965c1be14bdefa19004de67ca22ccb016c11"
+  },
+  "remaining": {
+    "nativeProviderPRFRecovery": true,
+    "twoPhysicalNFCPhones": true,
+    "productionMWAWallet": true,
+    "portableSigningBackup": true,
+    "independentSecurityReview": true
+  }
+}

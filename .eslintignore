@@ -9,3 +9,9 @@ artifacts/
 cache/
 typechain-types/
 coverage/
+
+.scratchpad/
+.secrets/
+backend/target/
+onchain/target/
+supabase/functions/

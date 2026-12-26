@@ -1,0 +1,14 @@
+project_id = "TapPay-Seeker"
+[functions.register-username]
+verify_jwt = false
+[functions.waitlist-signup]
+verify_jwt = true
+[functions.waitlist-confirm]
+verify_jwt = true
+
+[functions.market-gateway]
+verify_jwt = true
+
+[functions.passkey-recovery]
+# Own Ed25519 challenge/proof authentication; reads return PRF-encrypted blobs.
+verify_jwt = false

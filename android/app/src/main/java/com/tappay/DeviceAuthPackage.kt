@@ -7,7 +7,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class DeviceAuthPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
-    return listOf(DeviceAuthModule(reactContext))
+    return listOf(DeviceAuthModule(reactContext), PaymentFeedbackModule(reactContext))
   }
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {

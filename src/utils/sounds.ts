@@ -3,7 +3,7 @@
  * Honors the user's "Sound effects" preference and never throws.
  */
 
-import {Platform} from 'react-native';
+import {Platform, NativeModules} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Sound from 'react-native-sound';
 
@@ -53,14 +53,18 @@ function load(name: SoundName): Promise<Sound | null> {
   return new Promise(resolve => {
     // Android resolves res/raw by file name; iOS by bundle file name.
     const file = Platform.OS === 'android' ? name : `${name}.wav`;
-    const snd = new Sound(file, Platform.OS === 'android' ? Sound.MAIN_BUNDLE : Sound.MAIN_BUNDLE, err => {
-      if (err) {
-        resolve(null);
-        return;
+    const snd = new Sound(
+      file,
+      Platform.OS === 'android' ? Sound.MAIN_BUNDLE : Sound.MAIN_BUNDLE,
+      err => {
+        if (err) {
+          resolve(null);
+          return;
+        }
+        cache[name] = snd;
+        resolve(snd);
       }
-      cache[name] = snd;
-      resolve(snd);
-    });
+    );
   });
 }
 
@@ -76,6 +80,27 @@ export async function playSound(name: SoundName): Promise<void> {
     });
   } catch {
     // never let audio break a payment flow
+  }
+}
+
+export async function announcePayment(
+  direction: 'sent' | 'received',
+  amount: string,
+  symbol: string
+): Promise<void> {
+  try {
+    await ensurePref();
+    if (
+      !enabled ||
+      !/^\d+(\.\d+)?$/.test(amount) ||
+      !/^[A-Za-z0-9 -]{1,24}$/.test(symbol)
+    )
+      return;
+    NativeModules.PaymentFeedback?.speak(
+      `Payment ${direction}. ${amount} ${symbol}.`
+    );
+  } catch {
+    /* Optional offline voice never changes settlement. */
   }
 }
 

@@ -61,7 +61,7 @@ def appConfigValue = { String name ->
     }
     return null
 }
-def appConfigMissing = ["TAPPAY_SUPABASE_URL", "TAPPAY_SUPABASE_ANON_KEY"].findAll { !appConfigValue(it) }
+def appConfigMissing = ["TAPPAY_SUPABASE_URL", "TAPPAY_SUPABASE_ANON_KEY", "PRICE_PROXY_URL"].findAll { !appConfigValue(it) }
 
 gradle.taskGraph.whenReady { graph ->
     def wantsRelease = graph.allTasks.any { it.name ==~ /^(assemble|bundle|package|install)Release.*/ }
@@ -70,6 +70,9 @@ gradle.taskGraph.whenReady { graph ->
             "Release builds must be signed with the TapPay release key. Set TAPPAY_KEYSTORE_FILE, " +
             "TAPPAY_KEYSTORE_PASSWORD, TAPPAY_KEY_ALIAS and TAPPAY_KEY_PASSWORD (see docs/RELEASE_SIGNING.md). " +
             "Release builds are never signed with the debug key.")
+    }
+    if (wantsRelease && appConfigValue("PRICE_PROXY_URL") && !appConfigValue("PRICE_PROXY_URL").startsWith("https://")) {
+        throw new GradleException("Release pricing requires an HTTPS PRICE_PROXY_URL.");
     }
     if (wantsRelease && !appConfigMissing.isEmpty()) {
         throw new GradleException(
@@ -93,8 +96,8 @@ android {
         applicationId "com.tappay"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 4
+        versionName "1.0.3"
     }
     signingConfigs {
         // Debug builds only. This keystore is public (committed) and must never sign a release.
@@ -128,9 +131,16 @@ android {
         checkReleaseBuilds true
         abortOnError true
     }
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
 }
 
 dependencies {
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-lifecycle:1.5.3")
+    implementation("androidx.camera:camera-view:1.5.3")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 

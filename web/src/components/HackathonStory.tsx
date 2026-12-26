@@ -62,7 +62,7 @@ export const HackathonStory: React.FC = () => {
                 }}
               >
                 <Award size={14} />
-                <span>Monad India Blitz V4</span>
+                <span>Long Tail · Seeker</span>
               </div>
 
               <h2
@@ -73,7 +73,7 @@ export const HackathonStory: React.FC = () => {
                   marginBottom: '16px',
                 }}
               >
-                Built live at Monad Blitz
+                Tap to pay on Seeker
               </h2>
 
               <p
@@ -84,29 +84,29 @@ export const HackathonStory: React.FC = () => {
                   marginBottom: '24px',
                 }}
               >
-                TapPay was conceived and built during the Monad India Blitz V4 hackathon. In under 24 hours, the team engineered low-level Android Host Card Emulation to bridge physical device touch with on-chain multi-chain settlement.
+                TapPay was conceived and built during the Long Tail · Seeker hackathon. In under 24 hours, the team engineered low-level Android Host Card Emulation to bridge physical device touch with on-chain Solana settlement.
               </p>
 
               <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginBottom: '32px' }}>
                 <a
-                  href="https://drive.google.com/file/d/1f8ZO1ian1y1d4o98g1C-SuV6wPYAysDC/view?usp=sharing"
+                  href="https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-phantom-purple"
                   style={{ padding: '12px 24px', fontSize: '14px' }}
                 >
                   <Play size={16} fill="currentColor" />
-                  <span>Watch Judges Demo Video</span>
+                  <span>Seeker track</span>
                 </a>
                 <a
-                  href="https://github.com/anuraggdubey/Tap-Pay"
+                  href="/docs"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-phantom-secondary"
                   style={{ padding: '12px 20px', fontSize: '14px' }}
                 >
                   <ExternalLink size={16} />
-                  <span>GitHub Repository</span>
+                  <span>TapPay guide</span>
                 </a>
               </div>
 
@@ -181,7 +181,7 @@ export const HackathonStory: React.FC = () => {
                   Watch two real Android devices held back-to-back exchanging keys and settling on-chain across multiple networks.
                 </p>
                 <a
-                  href="https://drive.google.com/file/d/1f8ZO1ian1y1d4o98g1C-SuV6wPYAysDC/view?usp=sharing"
+                  href="https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-phantom-primary"

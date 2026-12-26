@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28])
 class TapNfcReaderModuleTest {
-  private val recipient = "tappay://tap/0x1111111111111111111111111111111111111111"
+  private val recipient = "solana:11111111111111111111111111111111?amount=1&reference=So11111111111111111111111111111111111111112&cluster=devnet"
 
   @Test
   fun prefixZeroDoesNotBecomePartOfTheRecipient() {
@@ -63,7 +63,7 @@ class TapNfcReaderModuleTest {
   @Test
   fun decodesNfcManagerEncoderOutput() {
     // Ndef.encodeMessage([Ndef.uriRecord(recipient)]) from react-native-nfc-manager.
-    val encoded = "d1013855007461707061793a2f2f7461702f307831313131313131313131313131313131313131313131313131313131313131313131313131313131"
+    val encoded = "d101765500736f6c616e613a31313131313131313131313131313131313131313131313131313131313131313f616d6f756e743d31267265666572656e63653d536f313131313131313131313131313131313131313131313131313131313131313131313131313131313226636c75737465723d6465766e6574"
       .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val record = NdefMessage(encoded).records[0]
     assertEquals(0, record.payload[0].toInt())

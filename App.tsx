@@ -1,30 +1,26 @@
 /**
  * TapPay App Root
- * Phone-to-phone NFC tap & username payments on Monad Mainnet
+ * Native Solana Mobile payments with server-side CoinGecko pricing
  */
 
-import React, {useEffect} from 'react';
+import React from 'react';
 import {StatusBar} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 import {WalletProvider} from './src/context/WalletContext';
 import {ThemeProvider, useTheme} from './src/context/ThemeContext';
-import {assertMainnetOnlyConfig} from './src/config/networkGuard';
+
 
 function AppStatusBar() {
-  const {isDark, colors} = useTheme();
+  const {isDark} = useTheme();
   return (
     <StatusBar
       barStyle={isDark ? 'light-content' : 'dark-content'}
-      backgroundColor={colors.background}
     />
   );
 }
 
 function App() {
-  useEffect(() => {
-    assertMainnetOnlyConfig();
-  }, []);
 
   return (
     <SafeAreaProvider>

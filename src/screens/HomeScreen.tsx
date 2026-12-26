@@ -1,652 +1,493 @@
-/**
- * HomeScreen — Wallet home: greeting row, big centred balance over a fan of wallet
- * cards, address chip, quick actions, assets, recent activity and wallet shortcuts in
- * rounded grouped cards. Solid surfaces in both themes (white on soft grey in light,
- * graphite on black in dark).
- */
-
-import React, {useState, useCallback, useEffect, useMemo} from 'react';
-import {View, Text, StyleSheet, ScrollView, RefreshControl, useWindowDimensions, Platform} from 'react-native';
-import Clipboard from '@react-native-clipboard/clipboard';
-import {ethers} from 'ethers';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {useNavigation} from '@react-navigation/native';
-import {NativeStackNavigationProp} from '@react-navigation/native-stack';
-
-import {useWallet} from '../context/WalletContext';
-import {useTheme} from '../context/ThemeContext';
-import {truncateAddress} from '../utils/format';
-import {triggerHaptic} from '../utils/haptics';
-import {RootStackParamList} from '../navigation/AppNavigator';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import UsernameOnboardingPrompt from '../components/UsernameOnboardingPrompt';
+import {
+  View,
+  Text,
+  ScrollView,
+  RefreshControl,
+  StyleSheet,
+  useWindowDimensions,
+  Alert,
+} from 'react-native';
+import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useWallet } from '../context/WalletContext';
+import { useTheme } from '../context/ThemeContext';
+import { RootStackParamList } from '../navigation/AppNavigator';
 import {
   getTransactionHistory,
-  getTxTokenSymbol,
+  subscribeHistory,
   initHistory,
-  isStuck,
+  getTxTokenSymbol,
   TransactionRecord,
 } from '../services/history';
-import {initNfc, isNfcEnabled, isNfcSupported} from '../services/nfcReader';
+import { reconcilePendingTransactions } from '../services/txReconcile';
+import { formatAtomic } from '../utils/amounts';
+import { truncateAddress } from '../utils/format';
+import { paymentMethodLabel } from '../utils/paymentPresentation';
+import { preloadSounds } from '../utils/sounds';
+import DetailIcon from '../components/DetailIcon';
+import BrandLogo from '../components/BrandLogo';
 import PressableScale from '../components/PressableScale';
-import FadeInView from '../components/FadeInView';
-import Svg, {Defs, RadialGradient, Rect, Stop} from 'react-native-svg';
-import WalletCardStack from '../components/WalletCardStack';
-import SendMethodSheet, {SendMethod} from '../components/SendMethodSheet';
-import {ContactlessMark} from '../components/OnboardingIcons';
+import SendMethodSheet, { SendMethod } from '../components/SendMethodSheet';
+import { ContactlessMark } from '../components/OnboardingIcons';
 import {
-  AlertIcon,
   ArrowDownLeftIcon,
   ArrowUpRightIcon,
-  CheckIcon,
   ClockIcon,
-  CopyIcon,
-  EyeIcon,
-  EyeOffIcon,
 } from '../components/HomeIcons';
-import {preloadSounds} from '../utils/sounds';
-import {reconcilePendingTransactions} from '../services/txReconcile';
-import type {AppColors} from '../theme';
-
-type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
-
-const HIDDEN = '••••';
-
-/** Icon tile colours (iOS system palette); the same in both themes. */
-const tint = {
-  blue: '#0A84FF',
-  green: '#30C85A',
-  indigo: '#5E5CE6',
-  orange: '#FF9F0A',
-  purple: '#AF52DE',
-  red: '#FF453A',
-};
-
-function txTitle(tx: TransactionRecord): string {
-  if (tx.counterpartyUsername) {
-    return `@${tx.counterpartyUsername}`;
-  }
-  return truncateAddress(tx.counterparty, 6, 4);
+import type { AppColors } from '../theme';
+export function shortWhen(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  if (date.toDateString() === now.toDateString())
+    return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  return date.toDateString() === yesterday.toDateString()
+    ? 'Yesterday'
+    : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
-
-function txStatus(tx: TransactionRecord): string {
-  switch (tx.status) {
-    case 'pending':
-      return isStuck(tx) ? 'Stuck' : 'Pending';
-    case 'failed':
-      return 'Failed';
-    case 'dropped':
-      return 'Not sent';
-    case 'cancelled':
-      return 'Cancelled';
-    default:
-      return '';
-  }
-}
-
-function txSubtitle(tx: TransactionRecord): string {
-  const kind =
-    tx.direction === 'received' ? 'Received' : tx.counterpartyUsername ? 'Sent' : 'Tap payment';
-  const status = txStatus(tx);
-  return `${status || kind} · ${shortWhen(tx.timestamp)}`;
-}
-
-/** Compact time for a home row: "4:02 PM" today, "Yesterday", else "Nov 25". */
-export function shortWhen(iso: string, now: Date = new Date()): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) {
-    return '';
-  }
-  if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
-  }
-  const y = new Date(now);
-  y.setDate(y.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) {
-    return 'Yesterday';
-  }
-  return d.toLocaleDateString([], {month: 'short', day: 'numeric'});
-}
-
-function greeting(now: Date = new Date()): string {
-  const h = now.getHours();
-  if (h < 5) {
-    return 'Good evening';
-  }
-  if (h < 12) {
-    return 'Good morning';
-  }
-  if (h < 17) {
-    return 'Good afternoon';
-  }
-  return 'Good evening';
-}
-
 export default function HomeScreen() {
-  const insets = useSafeAreaInsets();
-  const {width} = useWindowDimensions();
-  const {address, balance, ausdBalance, username, refreshBalance} = useWallet();
-  const {colors, isDark} = useTheme();
-  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
-  const navigation = useNavigation<NavigationProp>();
-
-  const [refreshing, setRefreshing] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [hidden, setHidden] = useState(false);
-  const [recentTx, setRecentTx] = useState<TransactionRecord[]>([]);
-  const [nfcReady, setNfcReady] = useState(false);
-  const [sendSheet, setSendSheet] = useState(false);
-
-  const balanceMon = useMemo(() => {
-    const num = parseFloat(ethers.formatEther(balance));
-    return num.toLocaleString(undefined, {maximumFractionDigits: 3});
-  }, [balance]);
-
-  const displayAusd = useMemo(() => {
-    if (ausdBalance === undefined) {
-      return '0.00';
-    }
-    const num = parseFloat(ethers.formatUnits(ausdBalance || 0n, 6));
-    return num.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  }, [ausdBalance]);
-
-  const initial = useMemo(
-    () => (username ? username.charAt(0) : address ? address.slice(2, 3) : 'T').toUpperCase(),
-    [username, address],
+  const { address, balance, usdcBalance, username, refresh } = useWallet(),
+    { colors } = useTheme();
+  const insets = useSafeAreaInsets(),
+    navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { width } = useWindowDimensions();
+  const focused = useIsFocused();
+  const contactWidth = Math.min(62, (width - 72) / 5);
+  const s = useMemo(() => styles(colors, contactWidth), [colors, contactWidth]);
+  const [history, setHistory] = useState<TransactionRecord[]>([]),
+    [refreshing, setRefreshing] = useState(false),
+    [sheet, setSheet] = useState(false),
+    [filter, setFilter] = useState('all');
+  const load = useCallback(
+    () => setHistory(address ? getTransactionHistory(address) : []),
+    [address],
   );
-  const shortAddress = address ? truncateAddress(address, 6, 4) : '—';
-  const holder = username ? `@${username}` : shortAddress;
-
-  const loadRecent = useCallback(() => {
-    setRecentTx(getTransactionHistory().slice(0, 4));
-  }, []);
-
   useEffect(() => {
-    initHistory().then(() => {
-      loadRecent();
-      // Settle payments that were still pending when the app last stopped waiting.
-      reconcilePendingTransactions().then(updated => {
-        if (updated > 0) {
-          loadRecent();
-        }
-      });
-    });
+    load();
     preloadSounds();
-  }, [loadRecent]);
-
-  useEffect(() => {
-    (async () => {
-      await initNfc();
-      const supported = await isNfcSupported();
-      const enabled = supported ? await isNfcEnabled() : false;
-      setNfcReady(supported && enabled);
-    })();
-  }, []);
-
-  const onRefresh = useCallback(async () => {
-    triggerHaptic.impactMedium();
-    setRefreshing(true);
-    await refreshBalance();
-    await reconcilePendingTransactions();
-    loadRecent();
-    setRefreshing(false);
-  }, [refreshBalance, loadRecent]);
-
-  const copyAddress = () => {
-    if (!address) {
-      return;
-    }
-    triggerHaptic.impactMedium();
-    Clipboard.setString(address);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    const off = subscribeHistory(load);
+    if (address)
+      void initHistory(address)
+        .then(load)
+        .then(() => reconcilePendingTransactions(address))
+        .catch(() => {});
+    return off;
+  }, [address, load]);
+  const contacts = useMemo(() => {
+    const map = new Map<string, { tx: TransactionRecord; count: number }>();
+    history
+      .filter(
+        tx =>
+          tx.direction === 'sent' &&
+          tx.status === 'confirmed' &&
+          (!tx.counterpartyKind || tx.counterpartyKind === 'wallet'),
+      )
+      .forEach(tx => {
+        const prior = map.get(tx.counterparty);
+        map.set(tx.counterparty, {
+          tx: prior?.tx || tx,
+          count: (prior?.count || 0) + 1,
+        });
+      });
+    return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 4);
+  }, [history]);
+  const recent = history
+    .filter(tx => filter === 'all' || tx.direction === filter)
+    .slice(0, 3);
+  const [whole, cents] = Number(formatAtomic(usdcBalance || 0n, 6))
+    .toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+    .split('.');
+  const select = (method: SendMethod) => {
+    setSheet(false);
+    if (method === 'nfc') navigation.navigate('SendTap');
+    else navigation.navigate('SendPayment', { mode: method });
   };
-
-  const onSelectSend = (method: SendMethod) => {
-    setSendSheet(false);
-    setTimeout(() => {
-      navigation.navigate(method === 'nfc' ? 'SendTap' : 'SendPayment');
-    }, 120);
-  };
-
-  const openTx = (tx: TransactionRecord) => {
-    triggerHaptic.selection();
-    navigation.navigate('TransactionStatus', {
-      txHash: tx.txHash,
-      amount: tx.amount,
-      recipient: tx.counterparty,
-      direction: tx.direction,
-      counterpartyUsername: tx.counterpartyUsername,
-      tokenSymbol: getTxTokenSymbol(tx),
-      initialStatus: tx.status,
-      completedAt: tx.timestamp,
-    });
-  };
-
-  const actions: {key: string; label: string; color: string; icon: React.ReactNode; onPress: () => void}[] = [
-    {
-      key: 'send',
-      label: 'Send',
-      color: tint.blue,
-      icon: <ArrowUpRightIcon size={22} color="#FFFFFF" />,
-      onPress: () => setSendSheet(true),
-    },
-    {
-      key: 'receive',
-      label: 'Receive',
-      color: tint.green,
-      icon: <ArrowDownLeftIcon size={22} color="#FFFFFF" />,
-      onPress: () => navigation.navigate('ReceiveTap'),
-    },
-    {
-      key: 'tap',
-      label: 'Tap to Pay',
-      color: tint.indigo,
-      icon: <ContactlessMark size={22} color="#FFFFFF" />,
-      onPress: () => navigation.navigate('SendTap'),
-    },
-    {
-      key: 'activity',
-      label: 'Activity',
-      color: tint.orange,
-      icon: <ClockIcon size={22} color="#FFFFFF" />,
-      onPress: () => navigation.navigate('History'),
-    },
-  ];
-
-  const contentWidth = width - 40;
-
   return (
-    <View style={styles.screen}>
+    <View style={s.root}>
+      <UsernameOnboardingPrompt address={address} username={username} active={focused} onCreate={() => navigation.navigate('AccountInfo')} />
       <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          {paddingTop: insets.top + 10, paddingBottom: insets.bottom + 128},
-        ]}
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ flexGrow: 1 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.textMuted}
-            colors={[colors.accent]}
+            tintColor="#FFF"
+            onRefresh={async () => {
+              setRefreshing(true);
+              try {
+                await refresh();
+                if (address) await reconcilePendingTransactions(address);
+                load();
+              } catch (e) {
+                Alert.alert('Refresh unavailable', (e as Error).message);
+              } finally {
+                setRefreshing(false);
+              }
+            }}
           />
-        }>
-        {/* Greeting row */}
-        <FadeInView delay={0} translateY={6}>
-          <View style={styles.header}>
-            <PressableScale
-              onPress={() => navigation.navigate('AccountInfo')}
-              accessibilityLabel="Open profile"
-              contentStyle={styles.profile}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initial}</Text>
-              </View>
-              <View style={styles.flexShrink}>
-                <Text style={styles.greeting}>{greeting()}</Text>
-                <Text style={styles.name} numberOfLines={1}>
-                  {holder}
-                </Text>
-              </View>
-            </PressableScale>
-            <PressableScale
-              hitSlop={8}
-              contentStyle={styles.roundButton}
-              onPress={() => {
-                triggerHaptic.selection();
-                setHidden(v => !v);
-              }}
-              accessibilityLabel={hidden ? 'Show balance' : 'Hide balance'}>
-              {hidden ? <EyeOffIcon size={20} color={colors.text} /> : <EyeIcon size={20} color={colors.text} />}
-            </PressableScale>
-          </View>
-        </FadeInView>
-
-        {/* Balance + cards */}
-        <FadeInView delay={40} translateY={10}>
-          <View style={styles.hero}>
-            <Text style={styles.heroLabel}>Total balance</Text>
-            <View style={styles.amountRow}>
-              <Text style={styles.amount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                {hidden ? '••••••' : displayAusd}
-              </Text>
-              <Text style={styles.unit}>AUSD</Text>
-            </View>
-            <Text style={styles.subAmount}>{hidden ? `${HIDDEN} MON` : `+ ${balanceMon} MON`}</Text>
-
-            <View style={styles.cards}>
-              <View style={styles.glow} pointerEvents="none">
-                <Svg width="100%" height="100%">
-                  <Defs>
-                    <RadialGradient id="homeGlow" cx="50%" cy="50%" r="50%">
-                      <Stop offset="0" stopColor="#3B82F6" stopOpacity={isDark ? 0.32 : 0.16} />
-                      <Stop offset="1" stopColor="#3B82F6" stopOpacity={0} />
-                    </RadialGradient>
-                  </Defs>
-                  <Rect width="100%" height="100%" fill="url(#homeGlow)" />
-                </Svg>
-              </View>
-              <WalletCardStack holder={holder} width={contentWidth} ausd={displayAusd} mon={balanceMon} hidden={hidden} />
-            </View>
-
-            <PressableScale
-              onPress={copyAddress}
-              accessibilityLabel="Copy wallet address"
-              contentStyle={styles.chip}>
-              {copied ? (
-                <CheckIcon size={14} color={colors.success} />
-              ) : (
-                <CopyIcon size={14} color={colors.textMuted} />
-              )}
-              <Text style={[styles.chipText, copied && {color: colors.success}]}>
-                {copied ? 'Address copied' : shortAddress}
-              </Text>
-            </PressableScale>
-          </View>
-        </FadeInView>
-
-        {/* Quick actions */}
-        <FadeInView delay={80} translateY={10}>
-          <View style={styles.actions}>
-            {actions.map(a => (
+        }
+      >
+        <View style={[s.top, { paddingTop: insets.top + 16 }]}>
+          <View style={s.header}>
+            <BrandLogo size={26} showWordmark color={colors.text} />
+            <View style={s.headerActions}>
               <PressableScale
-                key={a.key}
-                style={styles.flex}
-                contentStyle={styles.action}
-                accessibilityLabel={a.label}
-                onPress={() => {
-                  triggerHaptic.impactMedium();
-                  a.onPress();
-                }}>
-                <View style={[styles.actionIcon, {backgroundColor: a.color}]}>{a.icon}</View>
-                <Text style={styles.actionLabel} numberOfLines={1}>
-                  {a.label}
+                accessibilityLabel="My payment QR"
+                onPress={() => navigation.navigate('MyQr')}
+                contentStyle={s.round}
+              >
+                <DetailIcon name="qr" size={19} color={colors.text} />
+              </PressableScale>
+              <PressableScale
+                accessibilityLabel="Payment history"
+                onPress={() => navigation.navigate('History')}
+                contentStyle={s.round}
+              >
+                <ClockIcon size={21} color={colors.text} />
+              </PressableScale>
+              <PressableScale
+                accessibilityLabel="Open profile"
+                onPress={() => navigation.navigate('AccountInfo')}
+                contentStyle={[s.round, s.avatar]}
+              >
+                <Text style={s.initial}>
+                  {(username || 'A')[0].toUpperCase()}
+                </Text>
+              </PressableScale>
+            </View>
+          </View>
+          <Text style={s.balanceLabel}>Balance</Text>
+          <Text
+            style={s.balance}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.5}
+            maxFontSizeMultiplier={1.3}
+          >
+            ${whole}
+            <Text style={{ color: colors.textSubtle }}>.{cents}</Text>
+          </Text>
+          <Text style={s.handle}>USDC · {formatAtomic(balance, 9)} SOL</Text>
+          <Text style={s.againTitle}>Pay again</Text>
+          <View style={s.contacts}>
+            {contacts.map(({ tx }) => (
+              <PressableScale
+                key={tx.counterparty}
+                style={s.contact}
+                onPress={() =>
+                  navigation.navigate('SendPayment', {
+                    recipient: tx.counterparty,
+                    recipientUsername: tx.counterpartyUsername,
+                  })
+                }
+                accessibilityLabel={`Pay ${
+                  tx.counterpartyUsername || tx.counterparty
+                } again`}
+                contentStyle={s.contactInner}
+              >
+                <View style={s.contactAvatar}>
+                  <Text style={s.initial}>
+                    {(tx.counterpartyUsername ||
+                      tx.counterparty)[0].toUpperCase()}
+                  </Text>
+                </View>
+                <Text style={s.handle} numberOfLines={1}>
+                  {tx.counterpartyUsername
+                    ? `@${tx.counterpartyUsername}`
+                    : truncateAddress(tx.counterparty, 3, 3)}
+                </Text>
+              </PressableScale>
+            ))}
+            <PressableScale
+              style={s.contact}
+              onPress={() =>
+                navigation.navigate('SendPayment', { mode: 'username' })
+              }
+              accessibilityLabel="Pay someone new"
+              contentStyle={s.contactInner}
+            >
+              <View style={[s.contactAvatar, s.more]}>
+                <Text style={{ fontSize: 26, color: colors.textMuted }}>+</Text>
+              </View>
+              <Text style={s.handle}>{contacts.length ? 'More' : 'New'}</Text>
+            </PressableScale>
+            {contacts.length < 3 && (
+              <View
+                style={{ flex: 1, justifyContent: 'center', paddingLeft: 8 }}
+              >
+                <Text style={s.contactHint}>
+                  {contacts.length
+                    ? 'Your frequent payments, one tap away.'
+                    : 'Your people belong here.'}
+                </Text>
+                <Text style={s.handle}>Pay someone to get started.</Text>
+              </View>
+            )}
+          </View>
+        </View>
+        <View style={s.actions}>
+          <PressableScale
+            style={s.action}
+            onPress={() => setSheet(true)}
+            contentStyle={s.actionInner}
+          >
+            <ArrowUpRightIcon size={19} color="#FFF" />
+            <Text style={s.actionText}>Send</Text>
+          </PressableScale>
+          <PressableScale
+            style={s.action}
+            onPress={() => navigation.navigate('MyQr')}
+            contentStyle={s.actionInner}
+          >
+            <ArrowDownLeftIcon size={19} color="#FFF" />
+            <Text style={s.actionText}>Receive</Text>
+          </PressableScale>
+          <PressableScale
+            style={s.action}
+            onPress={() => navigation.navigate('SendTap')}
+            contentStyle={s.actionInner}
+          >
+            <ContactlessMark size={20} color="#FFF" />
+            <Text style={s.actionText}>Tap Pay</Text>
+          </PressableScale>
+        </View>
+        <View style={s.transactions}>
+          <View style={s.sectionHeader}>
+            <Text style={s.title}>Transactions</Text>
+            <PressableScale onPress={() => navigation.navigate('History')}>
+              <Text style={s.viewAll}>View all ›</Text>
+            </PressableScale>
+          </View>
+          <View style={s.filters}>
+            {['all', 'sent', 'received'].map(value => (
+              <PressableScale
+                key={value}
+                onPress={() => setFilter(value)}
+                accessibilityState={{ selected: filter === value }}
+                contentStyle={[
+                  s.pill,
+                  filter === value && { backgroundColor: colors.text },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color:
+                      filter === value ? colors.background : colors.textMuted,
+                  }}
+                >
+                  {value[0].toUpperCase() + value.slice(1)}
                 </Text>
               </PressableScale>
             ))}
           </View>
-          <View style={styles.nfcRow}>
-            <View style={[styles.dot, {backgroundColor: nfcReady ? colors.success : colors.textSubtle}]} />
-            <Text style={styles.nfcText}>
-              {nfcReady ? 'Ready to tap' : 'NFC is off. Turn it on in Settings.'}
-            </Text>
-          </View>
-        </FadeInView>
-
-        {/* Assets */}
-        <FadeInView delay={110} translateY={10}>
-          <Text style={styles.sectionTitle}>Assets</Text>
-          <View style={styles.group}>
-            <AssetRow
-              styles={styles}
-              color={tint.blue}
-              glyph="$"
-              name="Agora Dollar"
-              detail="AUSD · Stablecoin"
-              amount={hidden ? HIDDEN : displayAusd}
-              symbol="AUSD"
-            />
-            <View style={styles.sep} />
-            <AssetRow
-              styles={styles}
-              color={tint.purple}
-              glyph="M"
-              name="Monad"
-              detail="MON · Pays network fees"
-              amount={hidden ? HIDDEN : balanceMon}
-              symbol="MON"
-            />
-          </View>
-        </FadeInView>
-
-        {/* Recent activity */}
-        <FadeInView delay={140} translateY={10}>
-          <View style={styles.sectionHead}>
-            <Text style={[styles.sectionTitle, styles.sectionTitleInline]}>Recent activity</Text>
-            {recentTx.length > 0 ? (
-              <PressableScale onPress={() => navigation.navigate('History')} hitSlop={10} accessibilityLabel="See all activity">
-                <Text style={styles.link}>See all</Text>
-              </PressableScale>
-            ) : null}
-          </View>
-          <View style={styles.group}>
-            {recentTx.length === 0 ? (
-              <View style={styles.empty}>
-                <View style={styles.emptyIcon}>
-                  <ContactlessMark size={26} color={colors.accent} />
-                </View>
-                <Text style={styles.emptyTitle}>No payments yet</Text>
-                <Text style={styles.emptySub}>
-                  Hold phones together to pay, or share{'\n'}your TapPay ID to get paid.
+          {recent.map(tx => (
+            <PressableScale
+              key={tx.id}
+              onPress={() =>
+                navigation.navigate('TransactionStatus', { recordId: tx.id })
+              }
+              contentStyle={s.tx}
+            >
+              <View style={s.txAvatar}>
+                <Text style={s.initial}>
+                  {(tx.counterpartyUsername ||
+                    tx.counterparty)[0].toUpperCase()}
                 </Text>
-                <PressableScale
-                  onPress={() => navigation.navigate('ReceiveTap')}
-                  accessibilityLabel="Receive a payment"
-                  contentStyle={styles.emptyButton}>
-                  <Text style={styles.emptyButtonText}>Receive a payment</Text>
-                </PressableScale>
               </View>
-            ) : (
-              recentTx.map((tx, i) => {
-                const received = tx.direction === 'received';
-                const status = tx.status;
-                const problem = status === 'failed' || status === 'dropped' || status === 'cancelled';
-                const iconColor = problem
-                  ? tint.red
-                  : status === 'pending'
-                  ? tint.orange
-                  : received
-                  ? tint.green
-                  : tint.blue;
-                return (
-                  <React.Fragment key={tx.id}>
-                    {i > 0 && <View style={styles.sep} />}
-                    <PressableScale
-                      scaleTo={0.99}
-                      onPress={() => openTx(tx)}
-                      accessibilityLabel={`${received ? 'Received from' : 'Sent to'} ${txTitle(tx)}, ${hidden ? 'amount hidden' : `${tx.amount} ${getTxTokenSymbol(tx)}`}`}
-                      contentStyle={styles.row}>
-                      <View style={[styles.rowIcon, {backgroundColor: iconColor}]}>
-                        {problem ? (
-                          <AlertIcon size={20} color="#FFFFFF" />
-                        ) : status === 'pending' ? (
-                          <ClockIcon size={18} color="#FFFFFF" />
-                        ) : received ? (
-                          <ArrowDownLeftIcon size={18} color="#FFFFFF" />
-                        ) : (
-                          <ArrowUpRightIcon size={18} color="#FFFFFF" />
-                        )}
-                      </View>
-                      <View style={styles.flex}>
-                        <Text style={styles.rowTitle} numberOfLines={1}>
-                          {txTitle(tx)}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.rowSub,
-                            status === 'pending' && {color: colors.warning},
-                            status === 'failed' && {color: colors.danger},
-                          ]}
-                          numberOfLines={1}>
-                          {txSubtitle(tx)}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[
-                          styles.rowAmount,
-                          received && !problem && {color: colors.success},
-                          problem && styles.rowAmountMuted,
-                        ]}
-                        numberOfLines={1}>
-                        {hidden ? HIDDEN : `${received ? '+' : '−'}${tx.amount}`} {getTxTokenSymbol(tx)}
-                      </Text>
-                    </PressableScale>
-                  </React.Fragment>
-                );
-              })
-            )}
-          </View>
-        </FadeInView>
-
+              <View style={{ flex: 1 }}>
+                <Text style={s.txName} numberOfLines={1}>
+                  {tx.counterpartyUsername ||
+                    truncateAddress(tx.counterparty, 4, 4)}
+                </Text>
+                <Text style={s.txSub} numberOfLines={1}>
+                  {paymentMethodLabel(tx)} · {shortWhen(tx.timestamp)}
+                  {tx.status !== 'confirmed' ? ` · ${tx.status}` : ''}
+                </Text>
+              </View>
+              <Text
+                style={[
+                  s.txAmount,
+                  {
+                    color:
+                      tx.status === 'confirmed'
+                        ? tx.direction === 'sent'
+                          ? colors.danger
+                          : colors.success
+                        : colors.textMuted,
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {tx.amount} {getTxTokenSymbol(tx)}
+              </Text>
+            </PressableScale>
+          ))}
+          {!recent.length && (
+            <View style={s.empty}>
+              <ContactlessMark size={30} color={colors.textMuted} />
+              <Text style={s.txName}>Your next payment starts here</Text>
+              <Text style={s.txSub}>Send or receive to see your activity.</Text>
+            </View>
+          )}
+        </View>
       </ScrollView>
-
-      <SendMethodSheet visible={sendSheet} onClose={() => setSendSheet(false)} onSelect={onSelectSend} />
+      <SendMethodSheet
+        visible={sheet}
+        onClose={() => setSheet(false)}
+        onSelect={select}
+        onScan={() => {
+          setSheet(false);
+          setTimeout(() => navigation.navigate('ScanPayment'), 350);
+        }}
+      />
     </View>
   );
 }
-
-type Styles = ReturnType<typeof createStyles>;
-
-function AssetRow({
-  styles,
-  color,
-  glyph,
-  name,
-  detail,
-  amount,
-  symbol,
-}: {
-  styles: Styles;
-  color: string;
-  glyph: string;
-  name: string;
-  detail: string;
-  amount: string;
-  symbol: string;
-}) {
-  return (
-    <View style={styles.row} accessibilityLabel={`${name}, ${amount} ${symbol}`}>
-      <View style={[styles.rowIcon, {backgroundColor: color}]}>
-        <Text style={styles.rowGlyph}>{glyph}</Text>
-      </View>
-      <View style={styles.flex}>
-        <Text style={styles.rowTitle} numberOfLines={1}>
-          {name}
-        </Text>
-        <Text style={styles.rowSub} numberOfLines={1}>
-          {detail}
-        </Text>
-      </View>
-      <View style={styles.rowRight}>
-        <Text style={styles.rowAmount} numberOfLines={1}>
-          {amount}
-        </Text>
-        <Text style={styles.rowSub}>{symbol}</Text>
-      </View>
-    </View>
-  );
-}
-
-function createStyles(c: AppColors, isDark: boolean) {
-  // Solid surfaces: white cards on soft grey (light), graphite cards on black (dark).
-  const surface = isDark ? '#1C1C1E' : '#FFFFFF';
-  const raised = isDark ? '#2C2C2E' : '#E9E9EE';
-  const cardShadow = isDark
-    ? {}
-    : Platform.select({
-        ios: {shadowColor: '#1C2A4A', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: {width: 0, height: 3}},
-        android: {elevation: 1},
-        default: {},
-      });
+function styles(c: AppColors, contactWidth: number) {
   return StyleSheet.create({
-    screen: {flex: 1, backgroundColor: c.background},
-    flex: {flex: 1},
-    flexShrink: {flexShrink: 1},
-    content: {paddingHorizontal: 20},
-
-    header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12},
-    profile: {flexDirection: 'row', alignItems: 'center', gap: 11, flexShrink: 1},
-    avatar: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
-      backgroundColor: c.accent,
-      alignItems: 'center',
-      justifyContent: 'center',
+    root: { flex: 1, backgroundColor: '#0D0F11' },
+    top: {
+      backgroundColor: c.background,
+      borderBottomLeftRadius: 30,
+      borderBottomRightRadius: 30,
+      padding: 20,
+      paddingBottom: 22,
     },
-    avatarText: {fontSize: 17, fontWeight: '700', color: '#FFFFFF'},
-    greeting: {fontSize: 13, color: c.textMuted},
-    name: {fontSize: 17, fontWeight: '600', color: c.text, letterSpacing: -0.2, marginTop: 1},
-    roundButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: surface,
-      alignItems: 'center',
-      justifyContent: 'center',
-      ...cardShadow,
-    },
-
-    hero: {alignItems: 'center', marginTop: 26},
-    heroLabel: {fontSize: 15, color: c.textMuted, fontWeight: '500'},
-    amountRow: {flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 4, maxWidth: '100%'},
-    amount: {flexShrink: 1, fontSize: 46, fontWeight: '700', color: c.text, letterSpacing: -1.2},
-    unit: {fontSize: 18, fontWeight: '600', color: c.textMuted},
-    subAmount: {fontSize: 14, color: c.textMuted, marginTop: 2},
-    cards: {marginTop: 22},
-    glow: {position: 'absolute', left: -24, right: -24, top: -60, bottom: -60},
-    chip: {
+    header: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 7,
-      marginTop: 18,
-      paddingHorizontal: 14,
-      height: 32,
-      borderRadius: 16,
-      backgroundColor: raised,
+      justifyContent: 'space-between',
     },
-    chipText: {fontSize: 13, fontWeight: '500', color: c.textMuted, letterSpacing: 0.2},
-
-    actions: {flexDirection: 'row', gap: 10, marginTop: 26},
-    action: {
-      alignItems: 'center',
-      gap: 8,
-      paddingVertical: 14,
+    headerActions: { flexDirection: 'row', gap: 8 },
+    round: {
+      width: 34,
+      height: 34,
       borderRadius: 20,
-      backgroundColor: surface,
-      ...cardShadow,
+      borderWidth: 1,
+      borderColor: c.border,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
-    actionIcon: {width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center'},
-    actionLabel: {fontSize: 13, fontWeight: '600', color: c.text},
-    nfcRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 14},
-    dot: {width: 7, height: 7, borderRadius: 4},
-    nfcText: {fontSize: 13, color: c.textMuted},
-
-    sectionHead: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 28, marginBottom: 10},
-    sectionTitle: {fontSize: 20, fontWeight: '700', color: c.text, letterSpacing: -0.3, marginTop: 28, marginBottom: 10},
-    sectionTitleInline: {marginTop: 0, marginBottom: 0},
-    link: {fontSize: 15, color: c.accent, fontWeight: '500'},
-    group: {backgroundColor: surface, borderRadius: 22, overflow: 'hidden', ...cardShadow},
-    sep: {height: StyleSheet.hairlineWidth, backgroundColor: c.separator, marginLeft: 70},
-
-    row: {flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 13},
-    rowIcon: {width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center'},
-    rowGlyph: {fontSize: 17, fontWeight: '700', color: '#FFFFFF'},
-    rowTitle: {fontSize: 16, fontWeight: '500', color: c.text},
-    rowSub: {fontSize: 13, color: c.textMuted, marginTop: 2},
-    rowRight: {alignItems: 'flex-end'},
-    rowAmount: {fontSize: 16, fontWeight: '600', color: c.text, maxWidth: 150},
-    rowAmountMuted: {color: c.textSubtle, textDecorationLine: 'line-through'},
-
-    empty: {alignItems: 'center', paddingVertical: 26, paddingHorizontal: 20},
-    emptyIcon: {
-      width: 56,
-      height: 56,
+    avatar: { backgroundColor: c.surfaceElevated, borderWidth: 0 },
+    initial: { fontSize: 17, fontWeight: '600', color: c.text },
+    balanceLabel: { fontSize: 13, color: c.textMuted, marginTop: 18 },
+    balance: {
+      fontSize: 42,
+      lineHeight: 52,
+      includeFontPadding: false,
+      fontWeight: '700',
+      letterSpacing: -1.5,
+      color: c.text,
+      marginTop: 2,
+    },
+    againTitle: {
+      fontSize: 12,
+      color: c.textMuted,
+      fontWeight: '600',
+      marginTop: 18,
+      marginBottom: 16,
+    },
+    contacts: { flexDirection: 'row', gap: 8 },
+    contact: { width: contactWidth, flexShrink: 0 },
+    contactInner: { alignItems: 'center', gap: 9 },
+    contactAvatar: {
+      width: Math.min(42, contactWidth - 8),
+      height: Math.min(42, contactWidth - 8),
+      borderRadius: 24,
+      backgroundColor: c.surfaceElevated,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    more: {
+      backgroundColor: 'transparent',
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: c.borderStrong,
+    },
+    handle: { fontSize: 12, color: c.textMuted },
+    contactHint: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: c.text,
+      marginBottom: 5,
+    },
+    actions: {
+      flexDirection: 'row',
+      gap: 10,
+      paddingHorizontal: 20,
+      paddingVertical: 18,
+    },
+    action: {
+      flex: 1,
+      borderWidth: 1,
+      borderColor: '#2B2E34',
       borderRadius: 28,
-      backgroundColor: c.accentWash,
+    },
+    actionInner: {
+      height: 48,
+      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      marginBottom: 12,
+      gap: 7,
     },
-    emptyTitle: {fontSize: 17, fontWeight: '600', color: c.text},
-    emptySub: {fontSize: 14, lineHeight: 19, color: c.textMuted, textAlign: 'center', marginTop: 4},
-    emptyButton: {
-      marginTop: 16,
-      paddingHorizontal: 18,
-      height: 38,
-      borderRadius: 19,
-      backgroundColor: raised,
+    actionText: { fontSize: 13, fontWeight: '600', color: '#FFF' },
+    transactions: {
+      flexGrow: 1,
+      backgroundColor: c.background,
+      borderTopLeftRadius: 30,
+      borderTopRightRadius: 30,
+      padding: 20,
+      paddingTop: 24,
+      minHeight: 260,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 18,
+    },
+    title: {
+      fontSize: 20,
+      fontWeight: '700',
+      letterSpacing: -0.7,
+      color: c.text,
+    },
+    viewAll: { fontSize: 12, fontWeight: '600', color: c.text },
+    filters: { flexDirection: 'row', gap: 8, marginBottom: 6 },
+    pill: {
+      paddingHorizontal: 17,
+      paddingVertical: 10,
+      borderRadius: 24,
+      backgroundColor: c.surfaceSolidElevated,
+    },
+    tx: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 15,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderColor: c.separator,
+    },
+    txAvatar: {
+      width: 43,
+      height: 43,
+      borderRadius: 22,
+      backgroundColor: c.surfaceElevated,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    emptyButtonText: {fontSize: 15, fontWeight: '600', color: c.accent},
+    txName: { fontSize: 15, fontWeight: '600', color: c.text },
+    txSub: { fontSize: 12, color: c.textMuted, marginTop: 4 },
+    txAmount: { fontSize: 12, fontWeight: '600', maxWidth: '37%' },
+    empty: { alignItems: 'center', gap: 6, paddingVertical: 30 },
   });
 }

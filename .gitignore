@@ -121,6 +121,7 @@ backend/data/
 # APK / Bundle build outputs
 *.apk
 *.aab
+*.apk.idsig
 web/public/*.apk
 
 # Keystore / signing (NEVER commit real keystores)
@@ -141,8 +142,7 @@ $RECYCLE.BIN/
 .bundle/
 
 # Editor / IDE settings
-.vscode/*
-!.vscode/settings.json
+.vscode/
 
 # Caches & temp
 .eslintcache
@@ -181,3 +181,43 @@ web/public/*.aab
 *.bak
 .claude/
 .scratchpad/
+
+# Private runtime settings, development wallets and build output
+.env.*
+!.env.example
+**/.env.*
+!**/.env.example
+.secrets/
+backend/target/
+
+onchain/target/
+onchain/.anchor/
+
+# Deprecated empty Solidity scaffold (not part of the Solana app)
+/contracts/
+/test/
+
+# Local working documents (README and screenshot assets remain public)
+/docs/BUILD_PLAN.md
+/docs/CODE_OF_CONDUCT.md
+/docs/CONTRIBUTING.md
+/docs/hackathon.md
+/docs/IDEA.md
+/docs/NATIVE_ACCEPTANCE.md
+/docs/PASSKEY_RECOVERY.md
+/docs/RELEASE_SIGNING.md
+/docs/REPOSITORY_CLEANUP.md
+/docs/requirement.txt
+/docs/REQUIREMENTS.md
+/docs/SECURITY_REVIEW.md
+/docs/SOLANA_MIGRATION_AUDIT.md
+/docs/SOLANA_MOBILE_TEMPLATE.md
+/docs/SUPABASE.md
+/docs/SUPABASE_MAINNET.md
+/docs/TapPay-Technical-Spec.md
+/docs/WALLET_FLOWS.md
+
+# Local handoff notes and submission checklists
+/takeover.md
+/checklist.md
+/docs/SUBMISSION.md

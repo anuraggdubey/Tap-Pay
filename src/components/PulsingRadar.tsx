@@ -11,7 +11,7 @@ import {View, Text, StyleSheet, Animated, Easing} from 'react-native';
 
 interface PulsingRadarProps {
   label?: string; // e.g. "SEND", "RECEIVE"
-  color?: string; // Accent color (default: Monad Purple #836EF9)
+  color?: string; // Accent color (default: Solana Purple #836EF9)
   size?: number; // Center icon diameter (default: 90)
   active?: boolean;
 }

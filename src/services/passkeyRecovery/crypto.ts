@@ -1,148 +1,99 @@
-/**
- * Passkey recovery crypto. See docs/PASSKEY_RECOVERY.md.
- *
- * The WebAuthn PRF output of the user's passkey is the only secret. It is stretched with
- * HKDF-SHA-256 into an AES-256-GCM key; the wallet's recovery phrase (or raw key) is encrypted
- * under it. The blob is bound by AEAD associated data to the credential id and wallet address
- * so it cannot be moved to another credential or wallet. Any failure is reported with one
- * generic error and never returns partial plaintext.
- */
-
 import {gcm} from '@noble/ciphers/aes.js';
-import {hkdf} from '@noble/hashes/hkdf';
-import {sha256} from '@noble/hashes/sha256';
-import {ethers} from 'ethers';
+import {hkdf} from '@noble/hashes/hkdf.js';
+import {sha256} from '@noble/hashes/sha2.js';
+import {Buffer} from 'buffer';
+import {randomBytes, utf8} from '../../utils/bytes';
+import {PASSKEY_RP_ID} from '../../config/passkey';
+import {CLUSTER} from '../../config/solana';
+import {addressOfLocalSecret, type LocalWalletSecret} from '../localWalletKeys';
 
-export const BLOB_VERSION = 1;
-const PRF_SALT_LABEL = 'tappay/passkey-recovery/v1/prf-salt';
-const KEY_INFO = 'tappay/passkey-recovery/v1/aes-gcm-key';
-const AAD_LABEL = 'tappay-passkey-recovery';
-const NONCE_BYTES = 12;
-const MAX_SECRET_BYTES = 1024;
-
-export type RecoverySecret = {t: 'phrase' | 'key'; v: string};
-
-export type RecoveryBlob = {
-  version: number;
-  /** base64url(AES-GCM ciphertext || tag) */
-  ciphertext: string;
-  /** base64url(96-bit nonce) */
+export interface RecoveryBlob {
+  version: 2;
   nonce: string;
-};
-
-export class PasskeyRecoveryError extends Error {
-  code: PasskeyRecoveryErrorCode;
-  constructor(code: PasskeyRecoveryErrorCode, message: string) {
-    super(message);
-    this.name = 'PasskeyRecoveryError';
-    this.code = code;
-  }
+  ciphertext: string;
 }
-
-export type PasskeyRecoveryErrorCode =
-  | 'NOT_CONFIGURED'
-  | 'UNSUPPORTED'
-  | 'PRF_UNSUPPORTED'
-  | 'CANCELLED'
-  | 'NO_WALLET'
-  | 'WALLET_EXISTS'
-  | 'AUTH_FAILED'
-  | 'NETWORK'
-  | 'NOT_FOUND'
-  | 'DECRYPT_FAILED'
-  | 'INVALID_SECRET';
-
-export function toBase64Url(bytes: Uint8Array): string {
-  return ethers.encodeBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
+export const toBase64Url = (bytes: Uint8Array): string =>
+  Buffer.from(bytes)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
 export function fromBase64Url(value: string): Uint8Array {
-  const std = value.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = std + '='.repeat((4 - (std.length % 4)) % 4);
-  return ethers.decodeBase64(padded);
-}
-
-/** Fixed PRF input. The authenticator mixes it with a per-credential secret. */
-export function prfSalt(): Uint8Array {
-  return sha256(ethers.toUtf8Bytes(PRF_SALT_LABEL));
-}
-
-function deriveKey(prfOutput: Uint8Array, credentialId: string): Uint8Array {
-  if (prfOutput.length < 32) {
-    throw new PasskeyRecoveryError('DECRYPT_FAILED', 'Could not unlock the recovery data.');
-  }
-  return hkdf(sha256, prfOutput, ethers.toUtf8Bytes(credentialId), ethers.toUtf8Bytes(KEY_INFO), 32);
-}
-
-function aad(credentialId: string, walletAddress: string, version: number): Uint8Array {
-  return ethers.toUtf8Bytes(
-    [AAD_LABEL, `v${version}`, credentialId, walletAddress.toLowerCase()].join('|'),
+  if (!/^[A-Za-z0-9_-]+={0,2}$/.test(value))
+    throw new Error('Invalid credential data');
+  return new Uint8Array(
+    Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
   );
 }
-
-export function encryptRecovery(params: {
-  secret: RecoverySecret;
-  prfOutput: Uint8Array;
-  credentialId: string;
-  walletAddress: string;
-}): RecoveryBlob {
-  const {secret, prfOutput, credentialId, walletAddress} = params;
-  const plaintext = ethers.toUtf8Bytes(JSON.stringify(secret));
-  if (plaintext.length > MAX_SECRET_BYTES) {
-    throw new PasskeyRecoveryError('INVALID_SECRET', 'The wallet secret is not valid.');
-  }
-  const key = deriveKey(prfOutput, credentialId);
-  const nonce = ethers.randomBytes(NONCE_BYTES);
+export const prfSalt = (): Uint8Array =>
+  sha256(utf8('tappay/solana/recovery/v2/prf'));
+const key = (prf: Uint8Array, credential: string) => {
+  if (prf.length !== 32)
+    throw new Error('This passkey does not support secure recovery');
+  return hkdf(
+    sha256,
+    prf,
+    utf8(credential),
+    utf8('tappay/solana/recovery/v2/aes-gcm'),
+    32
+  );
+};
+const aad = (credential: string, address: string) =>
+  utf8(
+    `tappay-recovery|v2|${PASSKEY_RP_ID}|${CLUSTER}|${credential}|${address}`
+  );
+export function encryptRecovery(
+  secret: LocalWalletSecret,
+  prf: Uint8Array,
+  credential: string,
+  address: string
+): RecoveryBlob {
+  if (addressOfLocalSecret(secret) !== address)
+    throw new Error('Backup does not match this wallet');
+  const plaintext = utf8(JSON.stringify(secret));
+  const derived = key(prf, credential);
+  const nonce = randomBytes(12);
   try {
-    const ciphertext = gcm(key, nonce, aad(credentialId, walletAddress, BLOB_VERSION)).encrypt(plaintext);
-    return {version: BLOB_VERSION, ciphertext: toBase64Url(ciphertext), nonce: toBase64Url(nonce)};
+    return {
+      version: 2,
+      nonce: toBase64Url(nonce),
+      ciphertext: toBase64Url(
+        gcm(derived, nonce, aad(credential, address)).encrypt(plaintext)
+      ),
+    };
   } finally {
-    key.fill(0);
+    derived.fill(0);
     plaintext.fill(0);
   }
 }
-
-export function decryptRecovery(params: {
-  blob: RecoveryBlob;
-  prfOutput: Uint8Array;
-  credentialId: string;
-  walletAddress: string;
-}): RecoverySecret {
-  const {blob, prfOutput, credentialId, walletAddress} = params;
-  const fail = () => new PasskeyRecoveryError('DECRYPT_FAILED', 'Could not unlock the recovery data.');
-  if (blob.version !== BLOB_VERSION) {
-    throw fail();
-  }
-  let key: Uint8Array | null = null;
-  let plaintext: Uint8Array | null = null;
+export function decryptRecovery(
+  blob: RecoveryBlob,
+  prf: Uint8Array,
+  credential: string,
+  address: string
+): LocalWalletSecret {
+  let derived: Uint8Array | undefined, plaintext: Uint8Array | undefined;
   try {
-    key = deriveKey(prfOutput, credentialId);
+    if (blob.version !== 2 || blob.ciphertext.length > 8192) throw new Error();
     const nonce = fromBase64Url(blob.nonce);
-    if (nonce.length !== NONCE_BYTES) {
-      throw fail();
-    }
-    plaintext = gcm(key, nonce, aad(credentialId, walletAddress, blob.version)).decrypt(
-      fromBase64Url(blob.ciphertext),
+    if (nonce.length !== 12) throw new Error();
+    derived = key(prf, credential);
+    plaintext = gcm(derived, nonce, aad(credential, address)).decrypt(
+      fromBase64Url(blob.ciphertext)
     );
-    const parsed = JSON.parse(ethers.toUtf8String(plaintext));
-    if (
-      !parsed ||
-      (parsed.t !== 'phrase' && parsed.t !== 'key') ||
-      typeof parsed.v !== 'string' ||
-      parsed.v.length === 0
-    ) {
-      throw fail();
-    }
-    return {t: parsed.t, v: parsed.v};
+    const secret = JSON.parse(
+      Buffer.from(plaintext).toString('utf8')
+    ) as LocalWalletSecret;
+    if (addressOfLocalSecret(secret) !== address) throw new Error();
+    return secret;
   } catch {
-    throw fail();
+    throw new Error('Could not unlock this wallet backup with that passkey');
   } finally {
-    key?.fill(0);
+    derived?.fill(0);
     plaintext?.fill(0);
   }
 }
-
-/** sha256 hex of "<ciphertext>.<nonce>"; signed by the wallet so a proof is bound to one blob. */
-export function blobDigest(blob: Pick<RecoveryBlob, 'ciphertext' | 'nonce'>): string {
-  return ethers.hexlify(sha256(ethers.toUtf8Bytes(`${blob.ciphertext}.${blob.nonce}`))).slice(2);
-}
+export const blobDigest = (blob: RecoveryBlob): string =>
+  Buffer.from(
+    sha256(utf8(`${blob.version}.${blob.nonce}.${blob.ciphertext}`))
+  ).toString('hex');

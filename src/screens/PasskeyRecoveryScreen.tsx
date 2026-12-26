@@ -1,130 +1,110 @@
-/**
- * PasskeyRecoveryScreen — optional passkey backup for the device wallet.
- * The recovery phrase stays the primary backup. Every action here needs phone authentication.
- * No secret is ever shown, copied or logged on this screen.
- */
-
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View} from 'react-native';
-import {NativeStackNavigationProp} from '@react-navigation/native-stack';
-import {useWallet} from '../context/WalletContext';
-import {useTheme} from '../context/ThemeContext';
-import {RootStackParamList} from '../navigation/AppNavigator';
-import {triggerHaptic} from '../utils/haptics';
-import {loadPrivateKey} from '../services/wallet';
-import {isPasskeyRecoveryConfigured} from '../config/passkey';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
-  PasskeyStatus,
-  RecoverySecret,
-  getPasskeyStatus,
-  linkPasskey,
-  passkeyErrorMessage,
-  removePasskey,
-} from '../services/passkeyRecovery';
-import {Group, Row, tileColors} from '../components/IosList';
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  NativeModules,
+  AppState,
+} from 'react-native';
+import * as Keychain from 'react-native-keychain';
+import { useWallet } from '../context/WalletContext';
+import { useTheme } from '../context/ThemeContext';
+import { Group, Row, tileColors } from '../components/IosList';
 import AmbientBackground from '../components/AmbientBackground';
 import PressableScale from '../components/PressableScale';
-import type {AppColors} from '../theme';
-
-type Props = {
-  navigation: NativeStackNavigationProp<RootStackParamList, 'PasskeyRecovery'>;
-};
-
-function formatDate(iso?: string): string | undefined {
-  if (!iso) {
-    return undefined;
-  }
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? undefined : d.toLocaleDateString();
-}
-
-export default function PasskeyRecoveryScreen(_props: Props) {
-  const {address, revealRecoveryPhrase} = useWallet();
-  const {colors} = useTheme();
+import type { AppColors } from '../theme';
+import { getWalletSession } from '../services/wallet';
+import {
+  getPasskeyStatus,
+  linkPasskeyBackup,
+  removePasskeyBackup,
+  type PasskeyStatus,
+} from '../services/passkeyRecovery';
+export default function PasskeyRecoveryScreen() {
+  const { address } = useWallet(),
+    { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const [status, setStatus] = useState<PasskeyStatus>({linked: false});
-  const [busy, setBusy] = useState(false);
-  const available = isPasskeyRecoveryConfigured();
-
-  const refresh = useCallback(async () => {
-    setStatus(await getPasskeyStatus(address));
-  }, [address]);
-
+  const [busy, setBusy] = useState(false),
+    [status, setStatus] = useState<PasskeyStatus>({ linked: false });
+  const available = getWalletSession()?.kind === 'embedded';
+  const [biometry, setBiometry] = useState('Screen lock');
   useEffect(() => {
-    refresh();
-  }, [refresh]);
-
+    const update = () => {
+      void Keychain.getSupportedBiometryType()
+        .then(value => setBiometry(value || 'Screen lock'))
+        .catch(() => setBiometry('Screen lock'));
+    };
+    update();
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') update();
+    });
+    return () => listener.remove();
+  }, []);
+  useEffect(() => {
+    let active = true;
+    setStatus({ linked: false });
+    if (address)
+      void getPasskeyStatus(address).then(value => {
+        if (active) setStatus(value);
+      });
+    return () => {
+      active = false;
+    };
+  }, [address]);
   const link = async () => {
-    if (busy) {
-      return;
-    }
-    if (!address) {
-      Alert.alert('No wallet', 'Create or restore a wallet first.');
-      return;
-    }
-    triggerHaptic.impactMedium();
+    if (busy) return;
     setBusy(true);
-    let secret: RecoverySecret | null = null;
     try {
-      // Device authentication happens here. The secret never leaves this function.
-      const phrase = await revealRecoveryPhrase('Confirm to set up passkey recovery');
-      if (phrase) {
-        secret = {t: 'phrase', v: phrase};
-      } else {
-        const key = await loadPrivateKey('Confirm to set up passkey recovery');
-        secret = key ? {t: 'key', v: key} : null;
-      }
-      if (!secret) {
-        Alert.alert('Not confirmed', 'Authentication was cancelled or failed. Nothing was changed.');
+      const result = await linkPasskeyBackup();
+      setStatus(result);
+      if (!result.linked) {
+        Alert.alert(
+          'Online backup not verified',
+          result.syncError ||
+            'Saved on this phone. Keep your recovery phrase and retry before reinstalling.',
+        );
         return;
       }
-      const next = await linkPasskey(secret, address);
-      setStatus(next);
-      triggerHaptic.notificationSuccess();
       Alert.alert(
-        'Passkey recovery is on',
-        'You can now recover this wallet on a new phone with your passkey. Keep your recovery phrase safe too. It is still your primary backup.',
+        'Recovery backup verified',
+        'Your encrypted wallet backup is linked to this passkey. Keep access to your passkey provider and your recovery phrase backup.',
       );
     } catch (error) {
-      triggerHaptic.notificationError();
-      Alert.alert('Passkey recovery was not set up', passkeyErrorMessage(error));
+      Alert.alert('Recovery not linked', (error as Error).message);
     } finally {
-      secret = null;
       setBusy(false);
     }
   };
-
-  const confirmLink = () => {
+  const confirmLink = () =>
     Alert.alert(
-      status.linked ? 'Replace your passkey?' : 'Set up passkey recovery?',
-      'Your recovery phrase is encrypted with a passkey unlocked by your fingerprint or Face ID and synced via your Google or Apple account. Each wallet links to one unique passkey (no duplicates). Your recovery phrase stays your primary backup.',
+      'Back up with a passkey',
+      'Your passkey provider will ask for fingerprint, face or screen lock. Only an encrypted wallet backup is uploaded. Keep your recovery phrase: losing both it and your recovery passkey means losing access.',
       [
-        {text: 'Cancel', style: 'cancel'},
-        {text: status.linked ? 'Replace' : 'Continue', onPress: link},
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Create recovery backup', onPress: () => void link() },
       ],
     );
-  };
-
-  const remove = () => {
+  const remove = () =>
     Alert.alert(
-      'Remove passkey recovery?',
-      'The encrypted copy is deleted. You will only be able to recover this wallet with your recovery phrase.',
+      'Remove this recovery backup?',
+      'This removes the encrypted backup linked on this device. Your local wallet and payment history stay intact. Keep your recovery phrase.',
       [
-        {text: 'Cancel', style: 'cancel'},
+        { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove',
+          text: 'Remove backup',
           style: 'destructive',
           onPress: async () => {
-            if (!address || busy) {
-              return;
-            }
             setBusy(true);
             try {
-              setStatus(await removePasskey(address));
-              triggerHaptic.notificationSuccess();
+              if (address) {
+                await removePasskeyBackup(address);
+                setStatus({ linked: false });
+              }
             } catch (error) {
-              triggerHaptic.notificationError();
-              Alert.alert('Could not remove it', passkeyErrorMessage(error));
+              Alert.alert('Wallet connection', (error as Error).message);
             } finally {
               setBusy(false);
             }
@@ -132,9 +112,9 @@ export default function PasskeyRecoveryScreen(_props: Props) {
         },
       ],
     );
-  };
-
-  const updated = formatDate(status.updatedAt);
+  const updated = status.updatedAt
+    ? new Date(status.updatedAt).toLocaleDateString()
+    : undefined;
 
   return (
     <View style={styles.container}>
@@ -144,43 +124,87 @@ export default function PasskeyRecoveryScreen(_props: Props) {
           <View style={styles.badge}>
             <Text style={styles.badgeText}>⚿</Text>
           </View>
-          <Text style={styles.title}>Passkey Recovery</Text>
+          <Text style={styles.title}>Wallet Recovery</Text>
           <Text style={styles.sub}>
-            Recover this wallet on a new phone with your fingerprint or face. Optional. Your recovery
-            phrase remains your primary backup.
+            {available
+              ? 'Fingerprint, face or screen lock protects this device wallet. Add a recovery passkey to unlock an encrypted backup after logout, reinstall or changing phones.'
+              : 'Your external wallet manages its own keys and recovery. Passkey backup is available for a wallet created or imported into TapPay.'}
           </Text>
         </View>
 
-        <Group title="Status">
+        <Group title="Device authentication">
           <Row
-            icon={{bg: status.linked ? tileColors.green : tileColors.gray, glyph: status.linked ? '✓' : '–'}}
-            title={!available ? 'Unavailable' : status.linked ? 'Linked' : 'Not set up'}
+            icon={{ bg: tileColors.green, glyph: '◉' }}
+            title="Fingerprint / face unlock"
+            value={biometry}
+            subtitle="Enroll biometrics in your phone settings. Device screen lock remains available."
+            onPress={() => {
+              void NativeModules.DeviceAuth?.openBiometricSettings().catch(() =>
+                Alert.alert(
+                  'Device authentication',
+                  'Open your phone Settings to enroll fingerprint or face unlock.',
+                ),
+              );
+            }}
+          />
+        </Group>
+        <Group title="Recovery backup">
+          <Row
+            icon={{
+              bg: status.linked ? tileColors.green : tileColors.gray,
+              glyph: status.linked ? '✓' : '–',
+            }}
+            title={
+              !available
+                ? 'External wallet'
+                : status.linked
+                ? 'Backup verified'
+                : status.deviceBackup
+                ? 'On this phone only'
+                : 'Not set up'
+            }
             subtitle={
               !available
-                ? 'Passkey recovery is not available yet.'
+                ? 'Manage recovery in your external wallet.'
                 : status.linked && updated
-                  ? `Last updated ${updated}`
-                  : undefined
+                ? `Connected ${updated}`
+                : status.syncError
             }
             chevron={false}
           />
         </Group>
 
         {available ? (
-          <Group footer="Linking and removing need your fingerprint, face or screen lock. Your key never leaves this phone unencrypted.">
-            <PressableScale onPress={confirmLink} disabled={busy} accessibilityLabel="Set up passkey recovery">
+          <Group footer="The server stores ciphertext only. Recovery requires the same passkey from your passkey provider; biometric enrollment by itself cannot decrypt the backup.">
+            <PressableScale
+              onPress={confirmLink}
+              disabled={busy || status.linked}
+              accessibilityLabel="Wallet recovery instructions"
+            >
               <View style={styles.action}>
                 {busy ? (
                   <ActivityIndicator color={colors.accent} />
                 ) : (
-                  <Text style={styles.actionText}>{status.linked ? 'Replace Passkey' : 'Set Up Passkey Recovery'}</Text>
+                  <Text style={styles.actionText}>
+                    {status.linked
+                      ? 'Recovery backup linked'
+                      : status.deviceBackup
+                      ? 'Retry online backup'
+                      : 'Set Up Passkey Recovery'}
+                  </Text>
                 )}
               </View>
             </PressableScale>
             {status.linked ? (
-              <PressableScale onPress={remove} disabled={busy} accessibilityLabel="Remove passkey recovery">
+              <PressableScale
+                onPress={remove}
+                disabled={busy}
+                accessibilityLabel="Remove this recovery backup"
+              >
                 <View style={styles.action}>
-                  <Text style={[styles.actionText, {color: colors.danger}]}>Remove Passkey Recovery</Text>
+                  <Text style={[styles.actionText, { color: colors.danger }]}>
+                    Remove this recovery backup
+                  </Text>
                 </View>
               </PressableScale>
             ) : null}
@@ -188,25 +212,54 @@ export default function PasskeyRecoveryScreen(_props: Props) {
         ) : null}
 
         <Group title="How it works">
-          <Row title="Encrypted on this phone" subtitle="Your recovery phrase is locked with a key only your passkey can unlock." chevron={false} />
-          <Row title="Recover anywhere" subtitle="On a new phone choose Recover with Passkey on the welcome screen." chevron={false} />
-          <Row title="Phrase still matters" subtitle="Keep your 12 words safe. Passkey recovery is a second way back in." chevron={false} />
+          <Row
+            title="Protected on this phone"
+            subtitle="Fingerprint, supported face unlock or your device screen lock is required for wallet access and signing."
+            chevron={false}
+          />
+          <Row
+            title="Encrypted passkey backup"
+            subtitle="A compatible passkey provider must support PRF. Keep its account and synced passkeys accessible on your next device."
+            chevron={false}
+          />
+          <Row
+            title="Log in to the same wallet"
+            subtitle="Use Unlock Wallet on this phone or Recover with Passkey after reinstall. Your username and verified chain history belong to the exact Solana address."
+            chevron={false}
+          />
         </Group>
       </ScrollView>
     </View>
   );
 }
-
 function createStyles(c: AppColors) {
   return StyleSheet.create({
-    container: {flex: 1, backgroundColor: c.background},
-    content: {padding: 20, paddingBottom: 48},
-    header: {alignItems: 'center', paddingVertical: 12, gap: 6},
-    badge: {width: 72, height: 72, borderRadius: 18, backgroundColor: '#0A84FF', alignItems: 'center', justifyContent: 'center'},
-    badgeText: {fontSize: 34, color: '#FFFFFF'},
-    title: {fontSize: 24, fontWeight: '700', color: c.text, marginTop: 6},
-    sub: {fontSize: 15, color: c.textMuted, textAlign: 'center', lineHeight: 21, maxWidth: 320},
-    action: {alignItems: 'center', justifyContent: 'center', minHeight: 50, paddingHorizontal: 16},
-    actionText: {fontSize: 17, color: c.accent},
+    container: { flex: 1, backgroundColor: c.background },
+    content: { padding: 20, paddingBottom: 48 },
+    header: { alignItems: 'center', paddingVertical: 12, gap: 6 },
+    badge: {
+      width: 72,
+      height: 72,
+      borderRadius: 18,
+      backgroundColor: '#0A84FF',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    badgeText: { fontSize: 30, color: '#FFFFFF' },
+    title: { fontSize: 21, fontWeight: '700', color: c.text, marginTop: 6 },
+    sub: {
+      fontSize: 13,
+      color: c.textMuted,
+      textAlign: 'center',
+      lineHeight: 21,
+      maxWidth: 320,
+    },
+    action: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 50,
+      paddingHorizontal: 16,
+    },
+    actionText: { fontSize: 15, color: c.accent },
   });
 }

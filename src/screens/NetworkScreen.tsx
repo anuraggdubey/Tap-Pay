@@ -1,21 +1,50 @@
 /**
- * NetworkScreen — Monad network details in iOS grouped lists, the endpoint currently serving
+ * NetworkScreen — Solana network details in iOS grouped lists, the endpoint currently serving
  * requests, and an optional "use my own RPC" setting (see docs/RPC_AND_PRIVACY.md).
  */
 
 import React, {useMemo, useState} from 'react';
-import {ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {RootStackParamList} from '../navigation/AppNavigator';
-import {MONAD_CONFIG} from '../config/monad';
-import {SUPPORTED_CHAINS} from '../config/chains';
+import {PAYMENT_PROGRAM_ADDRESS} from '../config/paymentProgram';
+import {CLUSTER, RPC_URL} from '../config/solana';
+const NETWORK_CONFIG = {
+  chainName: `Solana ${CLUSTER}`,
+  chainId: CLUSTER,
+  nativeCurrency: {name: 'Solana', symbol: 'SOL', decimals: 9},
+};
+const SUPPORTED_NETWORKS = [
+  {
+    key: CLUSTER,
+    chainName: NETWORK_CONFIG.chainName,
+    chainId: CLUSTER,
+    tapSupported: true,
+  },
+];
 import {useTheme} from '../context/ThemeContext';
 import {Group, Row} from '../components/IosList';
 import AmbientBackground from '../components/AmbientBackground';
 import PressableScale from '../components/PressableScale';
 import {triggerHaptic} from '../utils/haptics';
-import {describeRpc} from '../services/rpcSettings';
-import {getActiveRpcUrl, getCustomRpcUrl, getDefaultRpcEndpoints, setCustomRpc} from '../services/wallet';
+const describeRpc = (value: string) => {
+  try {
+    const url = new URL(value);
+    return url.origin + url.pathname + (url.search ? '?…' : '');
+  } catch {
+    return 'RPC endpoint';
+  }
+};
+import {getActiveRpcUrl, setCustomRpc, resetRpc} from '../services/connection';
 import type {AppColors} from '../theme';
 
 type Props = {
@@ -23,7 +52,11 @@ type Props = {
 };
 
 function Dot({color}: {color: string}) {
-  return <View style={{width: 9, height: 9, borderRadius: 5, backgroundColor: color}} />;
+  return (
+    <View
+      style={{width: 9, height: 9, borderRadius: 5, backgroundColor: color}}
+    />
+  );
 }
 
 export default function NetworkScreen(_props: Props) {
@@ -33,9 +66,9 @@ export default function NetworkScreen(_props: Props) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const custom = getCustomRpcUrl();
+  const custom = getActiveRpcUrl() === RPC_URL ? null : getActiveRpcUrl();
   const active = getActiveRpcUrl();
-  const defaults = getDefaultRpcEndpoints();
+  const defaults = [RPC_URL];
 
   const apply = async (value: string | null) => {
     if (busy) {
@@ -43,15 +76,14 @@ export default function NetworkScreen(_props: Props) {
     }
     setBusy(true);
     try {
-      const result = await setCustomRpc(value);
-      if (result.ok) {
-        triggerHaptic.notificationSuccess();
-        setInput('');
-        setVersion(v => v + 1);
-      } else {
-        triggerHaptic.notificationError();
-        Alert.alert('RPC not changed', result.error);
-      }
+      if (value === null) await resetRpc();
+      else await setCustomRpc(value);
+      triggerHaptic.notificationSuccess();
+      setInput('');
+      setVersion((v) => v + 1);
+    } catch (error) {
+      triggerHaptic.notificationError();
+      Alert.alert('RPC not changed', (error as Error).message);
     } finally {
       setBusy(false);
     }
@@ -71,12 +103,14 @@ export default function NetworkScreen(_props: Props) {
   return (
     <View style={styles.container}>
       <AmbientBackground />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View style={styles.badge}>
             <Text style={styles.badgeText}>◍</Text>
           </View>
-          <Text style={styles.name}>{MONAD_CONFIG.chainName}</Text>
+          <Text style={styles.name}>{NETWORK_CONFIG.chainName}</Text>
           <View style={styles.status}>
             <Dot color={colors.success} />
             <Text style={styles.statusText}>Connected</Text>
@@ -85,9 +119,9 @@ export default function NetworkScreen(_props: Props) {
 
         <View style={styles.stats}>
           {[
-            ['~1s', 'Block time'],
-            ['10K', 'TPS'],
-            ['EVM', 'Compatible'],
+            ['~400ms', 'Slot time'],
+            ['SOL', 'Currency'],
+            ['SPL', 'Tokens'],
           ].map(([v, l]) => (
             <View key={l} style={styles.stat}>
               <Text style={styles.statValue}>{v}</Text>
@@ -97,20 +131,32 @@ export default function NetworkScreen(_props: Props) {
         </View>
 
         <Group title="Chain">
-          <Row title="Network" value={MONAD_CONFIG.chainName} />
-          <Row title="Chain ID" value={String(MONAD_CONFIG.chainId)} />
+          <Row title="Network" value={NETWORK_CONFIG.chainName} />
+          <Row title="Cluster" value={String(NETWORK_CONFIG.chainId)} />
+          <Row
+            title="Payment Program"
+            value="8XC7SE…TLNfwD"
+            onPress={() =>
+              void Linking.openURL(
+                `https://explorer.solana.com/address/${PAYMENT_PROGRAM_ADDRESS}?cluster=devnet`,
+              )
+            }
+          />
           <Row
             title="Currency"
-            value={`${MONAD_CONFIG.nativeCurrency.name} (${MONAD_CONFIG.nativeCurrency.symbol})`}
+            value={`${NETWORK_CONFIG.nativeCurrency.name} (${NETWORK_CONFIG.nativeCurrency.symbol})`}
           />
-          <Row title="Decimals" value={String(MONAD_CONFIG.nativeCurrency.decimals)} />
+          <Row
+            title="Decimals"
+            value={String(NETWORK_CONFIG.nativeCurrency.decimals)}
+          />
         </Group>
 
         <Group
-          title="Supported EVM Networks"
-          footer="Payments and NFC Tap-to-Pay currently run on Monad Mainnet. Ethereum and Base are registered as EVM mainnets for upcoming multichain payment routing.">
-          {SUPPORTED_CHAINS.map(chain => {
-            const isActive = chain.tapPayLedgerSupported;
+          title="Supported Network"
+          footer="Payments, balances, identity and NFC requests use the Solana cluster configured for this build.">
+          {SUPPORTED_NETWORKS.map((chain) => {
+            const isActive = chain.tapSupported;
             return (
               <Row
                 key={chain.key}
@@ -122,7 +168,9 @@ export default function NetworkScreen(_props: Props) {
                 }
                 value={isActive ? 'Active' : 'Read-only'}
                 chevron={false}
-                right={<Dot color={isActive ? colors.success : colors.textSubtle} />}
+                right={
+                  <Dot color={isActive ? colors.success : colors.textSubtle} />
+                }
               />
             );
           })}
@@ -133,7 +181,7 @@ export default function NetworkScreen(_props: Props) {
           footer={
             custom
               ? 'You are using your own RPC. It is the only endpoint used, with no public fallback.'
-              : 'Payments are sent to all of these so one honest node is enough, and a receipt is only trusted when two agree. Each one sees your IP with your payments. Set your own RPC below for more privacy.'
+              : 'TapPay verifies transfers through the active RPC. Your connected wallet broadcasts payments using its RPC. Use providers you trust.'
           }>
           {custom ? (
             <Row
@@ -150,7 +198,11 @@ export default function NetworkScreen(_props: Props) {
                 subtitle={describeRpc(url)}
                 value={url === active ? 'Active' : undefined}
                 chevron={false}
-                right={<Dot color={url === active ? colors.success : colors.warning} />}
+                right={
+                  <Dot
+                    color={url === active ? colors.success : colors.warning}
+                  />
+                }
               />
             ))
           )}
@@ -158,7 +210,7 @@ export default function NetworkScreen(_props: Props) {
 
         <Group
           title="Your own RPC (optional)"
-          footer="Must be https and report Monad (chain ID 143). Do not paste a URL that contains a secret key unless you trust this phone.">
+          footer="Must use HTTPS and report the expected Solana genesis hash. RPC query parameters are stored on this phone.">
           <View style={styles.inputRow}>
             <TextInput
               style={styles.input}
@@ -178,14 +230,19 @@ export default function NetworkScreen(_props: Props) {
               {busy ? (
                 <ActivityIndicator color={colors.accent} />
               ) : (
-                <Text style={[styles.actionText, !input.trim() && {opacity: 0.4}]}>Verify and Use</Text>
+                <Text
+                  style={[styles.actionText, !input.trim() && {opacity: 0.4}]}>
+                  Verify and Use
+                </Text>
               )}
             </View>
           </PressableScale>
           {custom ? (
             <PressableScale onPress={() => apply(null)} disabled={busy}>
               <View style={styles.action}>
-                <Text style={[styles.actionText, {color: colors.danger}]}>Use Default Endpoints</Text>
+                <Text style={[styles.actionText, {color: colors.danger}]}>
+                  Use Default Endpoints
+                </Text>
               </View>
             </PressableScale>
           ) : null}
@@ -201,17 +258,17 @@ function createStyles(c: AppColors) {
     content: {padding: 20, paddingBottom: 48},
     header: {alignItems: 'center', paddingVertical: 12, gap: 6},
     badge: {width: 72, height: 72, borderRadius: 18, backgroundColor: '#30D158', alignItems: 'center', justifyContent: 'center'},
-    badgeText: {fontSize: 34, color: '#FFFFFF'},
-    name: {fontSize: 24, fontWeight: '700', color: c.text, marginTop: 6},
+    badgeText: {fontSize: 30, color: '#FFFFFF'},
+    name: {fontSize: 21, fontWeight: '700', color: c.text, marginTop: 6},
     status: {flexDirection: 'row', alignItems: 'center', gap: 6},
-    statusText: {fontSize: 15, color: c.textMuted},
+    statusText: {fontSize: 13, color: c.textMuted},
     stats: {flexDirection: 'row', gap: 10, marginTop: 14},
     stat: {flex: 1, backgroundColor: c.surfaceSolid, borderRadius: 14, paddingVertical: 14, alignItems: 'center'},
-    statValue: {fontSize: 20, fontWeight: '700', color: c.text},
+    statValue: {fontSize: 18, fontWeight: '700', color: c.text},
     statLabel: {fontSize: 12, color: c.textMuted, marginTop: 2},
     inputRow: {paddingHorizontal: 16},
-    input: {fontSize: 16, color: c.text, paddingVertical: 14},
+    input: {fontSize: 14, color: c.text, paddingVertical: 14},
     action: {alignItems: 'center', justifyContent: 'center', minHeight: 48, paddingHorizontal: 16},
-    actionText: {fontSize: 17, color: c.accent},
+    actionText: {fontSize: 15, color: c.accent},
   });
 }

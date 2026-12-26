@@ -2,10 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
-      "source": "/favicon.ico",
-      "destination": "/tappay-wallet-icon.png"
-    },
-    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
@@ -14,7 +10,16 @@
     {
       "source": "/favicon.ico",
       "headers": [
-        { "key": "Content-Type", "value": "image/png" },
+        { "key": "Content-Type", "value": "image/x-icon" },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/(favicon.svg|favicon-16x16.png|favicon-32x32.png|favicon-48x48.png|apple-touch-icon.png|apple-touch-icon-precomposed.png|android-chrome-192x192.png|android-chrome-512x512.png|site.webmanifest)",
+      "headers": [
         {
           "key": "Cache-Control",
           "value": "public, max-age=0, must-revalidate"

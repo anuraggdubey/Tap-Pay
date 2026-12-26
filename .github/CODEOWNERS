@@ -1,4 +1,3 @@
-# Only the owner may change the license and copyright files
+# Only the owner may change the license files
 /LICENSE @anuraggdubey
-/COPYRIGHT.md @anuraggdubey
 /.github/CODEOWNERS @anuraggdubey

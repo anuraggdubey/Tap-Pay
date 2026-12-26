@@ -4,7 +4,7 @@ Thank you for contributing to TapPay!
 
 TapPay moves real money, so we keep a high bar for changes. This guide is short on purpose. Read it once, then use it as a checklist.
 
-> **License note:** TapPay is "All Rights Reserved" (see [LICENSE](LICENSE) and [COPYRIGHT.md](COPYRIGHT.md)). By submitting a contribution you agree it may be used, modified and distributed as part of TapPay under the project's license. Only the maintainer may change `LICENSE`, `COPYRIGHT.md` or `.github/CODEOWNERS`; edits to them by anyone else are reverted automatically.
+> **License note:** TapPay is licensed under the MIT License (see [LICENSE](LICENSE)). By submitting a contribution you agree it may be used, modified and distributed as part of TapPay under the project's license. Only the maintainer may change `LICENSE` or `.github/CODEOWNERS`; edits to them by anyone else are reverted automatically.
 
 By taking part you also agree to follow our [Code of Conduct](./CODE_OF_CONDUCT.md).
 

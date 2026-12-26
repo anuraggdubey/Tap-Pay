@@ -18,7 +18,7 @@ jobs:
           fetch-depth: 0
       - name: Revert unauthorized changes to protected files
         run: |
-          PROTECTED="LICENSE COPYRIGHT.md .github/CODEOWNERS .github/workflows/protect-license.yml"
+          PROTECTED="LICENSE .github/CODEOWNERS .github/workflows/protect-license.yml"
           BEFORE="${{ github.event.before }}"
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then exit 0; fi
           CHANGED=$(git diff --name-only "$BEFORE" HEAD -- $PROTECTED)
@@ -32,5 +32,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Revert unauthorized change to protected license/copyright files" || exit 0
           git push origin HEAD:main
-          echo "::error::LICENSE/COPYRIGHT files are owner-only. Your change to them was reverted."
+          echo "::error::LICENSE files are owner-only. Your change to them was reverted."
           exit 1

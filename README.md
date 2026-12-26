@@ -1,42 +1,55 @@
 <p align="center"><img src="web/public/tappay-wordmark.svg" alt="TapPay" width="205" /></p>
 
-<h1 align="center">Tap. Review. Pay on Solana.</h1>
+<h1 align="center">Tap. Review. Pay across chains.</h1>
 
-<p align="center">Native Android payments for Seeker.<br />Local prices from CoinGecko. Wallet approval through Solana Mobile. Receipts anyone can verify.</p>
+<p align="center">A multi-chain tap-to-pay crypto app, currently live on Solana.<br />Local prices from CoinGecko. Wallet approval through Solana Mobile. Receipts anyone can verify.</p>
 
 <p align="center">
-  <a href="https://tappay-seeker.vercel.app">Website</a> ·
-  <a href="https://tappay-seeker.vercel.app/download">Download Android APK</a> ·
+  <a href="https://tapxpay.vercel.app">
+    <img src="https://img.shields.io/badge/Website-tapxpay.vercel.app-0A84FF?style=for-the-badge" alt="Live web app" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge" alt="MIT License" />
+  </a>
+  <img src="https://img.shields.io/badge/Android-1.0.3-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 1.0.3" />
+  <img src="https://img.shields.io/badge/Live_now-Solana_devnet-9945FF?style=for-the-badge&logo=solana&logoColor=white" alt="Live on Solana devnet" />
+</p>
+
+<p align="center">
+  <a href="https://tapxpay.vercel.app">Website</a> ·
+  <a href="https://tapxpay.vercel.app/download">Download Android APK</a> ·
   <a href="https://youtu.be/c4rsZjnukCQ">Demo video</a> ·
   <a href="https://explorer.solana.com/address/8XC7SEseRBVien2uGqvW8sEGLBW6FW5n3iQdqGTLNfwD?cluster=devnet">Deployed program</a>
 </p>
 
-<p align="center"><strong>Long Tail Hackathon · Seeker Mobile Apps with CoinGecko Data · Android 1.0.3 · Solana devnet</strong></p>
+<p align="center"><strong>Multi-chain tap-to-pay · Currently live on Solana · Android 1.0.3 · Solana devnet</strong></p>
 
 ## Why TapPay
 
 A merchant thinks in rupees. A customer holds crypto. Neither should have to copy a wallet address, calculate an exchange rate, or guess whether a payment arrived.
 
-TapPay brings that interaction to an Android phone: create a request in INR, share it over NFC or QR, review the exact USDC amount, and approve a Solana payment. CoinGecko supplies the conversion; the on-chain program records the receipt. For everyday transfers, send SOL or USDC by @username, address or QR.
+TapPay is a multi-chain tap-to-pay crypto app. The live network today is **Solana**: create a request in INR, share it over NFC or QR, review the exact USDC amount, and approve a Solana payment. CoinGecko supplies the conversion; the on-chain program records the receipt. For everyday transfers, send SOL or USDC by @username, address or QR.
 
 **The phone is the payment terminal.** Android HCE presents the request, the other phone reads it over NFC, and Mobile Wallet Adapter opens a wallet for approval. The camera provides a QR fallback. NFC shares the request; the internet carries settlement. Merchants do not need a separate card reader.
 
+The same tap, review, and receipt flow is built to travel across chains. Solana is the network currently live in this repository and Android build.
+
 ## Try it in a few minutes
 
-**[Download page](https://tappay-seeker.vercel.app/download)** · **[TapPay.apk](https://tappay-seeker.vercel.app/download/TapPay.apk)** · **[GitHub release](https://github.com/anuraggdubey/TapPay-Seeker/releases/tag/v1.0.3)**
+**[Live web app](https://tapxpay.vercel.app)** · **[Download page](https://tapxpay.vercel.app/download)** · **[TapPay.apk](https://tapxpay.vercel.app/download/TapPay.apk)** · **[GitHub release](https://github.com/anuraggdubey/TapPay-Seeker/releases/tag/v1.0.3)**
 
 The signed APK installs as **TapPay**, with the TapPay T launcher icon. The download filename is **TapPay.apk**. Android's browser or file manager controls the icon shown for a downloaded file; the app name and logo appear in the installer and launcher.
 
 1. Install on a Seeker, Android phone or emulator running **Android 7.0+**. Allow your browser to install the APK when prompted.
-2. For the track's wallet flow, install an Android MWA wallet, select **Import Wallet → Import External Wallet**, and approve the connection. The official [Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter/tree/main/android/fakewallet) is useful on an emulator. Connect externally before creating a local wallet; saved local wallets use their own unlock flow.
+2. For the wallet flow, install an Android MWA wallet, select **Import Wallet → Import External Wallet**, and approve the connection. The official [Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter/tree/main/android/fakewallet) is useful on an emulator. Connect externally before creating a local wallet; saved local wallets use their own unlock flow.
 3. Fund the connected address with **devnet SOL** for payment and fees using the [Solana faucet](https://faucet.solana.com/). Start with a small SOL transfer; USDC requests additionally need Circle devnet USDC.
 4. Use a second wallet as the recipient. Share its personal payment QR or a timed request, or send by address / registered @username. For NFC, use two compatible Android phones with NFC enabled.
 5. Review the recipient, network, amount and fee. Approve in the connected wallet, then open the receipt's transaction in Solana Explorer.
 6. Reopen History after restarting the app to inspect the saved receipt. For a stable Fake Wallet identity across connections, use its Generate seed option; ephemeral accounts change addresses.
 
-You can also create or import a protected wallet inside TapPay. Biometric/device-lock approval, multiple saved wallets, personal QRs and encrypted recovery backups are available. The external MWA path above demonstrates the track's connect-and-sign requirement.
+You can also create or import a protected wallet inside TapPay. Biometric/device-lock approval, multiple saved wallets, personal QRs and encrypted recovery backups are available. The external MWA path above demonstrates connect-and-sign.
 
-**Build details:** `com.tappay` · version `1.0.3` (`4`) · 56.9 MB · devnet only. The website build verifies the APK's size and SHA-256 before publishing it. [Machine-readable release details](web/public/download/release.json).
+**Build details:** `com.tappay` · version `1.0.3` (`4`) · 56.9 MB · Solana devnet. The website build verifies the APK's size and SHA-256 before publishing it. [Machine-readable release details](web/public/download/release.json).
 
 ```text
 SHA-256 (TapPay.apk)
@@ -64,7 +77,7 @@ Wallet balances, account identity, payment review and payment receipt.
 | Return to your activity | Encrypted account/cluster history and progressive recovery from on-chain activity |
 | Recover your wallet | Recovery phrase/private key and credential-bound encrypted passkey backups |
 
-**Current scope:** SOL and Circle devnet USDC. Mainnet checkout and arbitrary-token-to-USDC swaps are deferred. Token-market checks and guarded Jupiter routing exist in the gateway; they are not a claim that the devnet APK can pay with any token.
+**Current scope:** TapPay is multi-chain by design and currently live on Solana. This build supports SOL and Circle devnet USDC. Mainnet checkout and arbitrary-token-to-USDC swaps are deferred. Token-market checks and guarded Jupiter routing exist in the gateway; they are not a claim that the devnet APK can pay with any token.
 
 ## How CoinGecko API is used
 
@@ -87,9 +100,9 @@ The hosted Supabase gateway caches upstream results for 25 seconds, coalesces in
 - **Native payment transport:** Android reader mode and HCE exchange Solana Pay requests. A lifecycle-bound CameraX scanner handles QR. Neither transport approves a payment.
 - **Solana settlement:** SOL and classic SPL transfers run through the TapPay Anchor program on devnet, with payer/reference receipts and expiry/replay protection.
 - **Device authentication:** Local wallets use protected storage and biometric/device-lock approval. External wallet keys remain managed by the external wallet.
-- **Android identity:** The release certificate is associated with `tappay-seeker.vercel.app` through [Digital Asset Links](web/public/.well-known/assetlinks.json).
+- **Android identity:** The current release certificate is associated with `tappay-seeker.vercel.app` through [Digital Asset Links](web/public/.well-known/assetlinks.json). The live web app for this repository is [https://tapxpay.vercel.app](https://tapxpay.vercel.app).
 
-The native shell adapts an official Solana Mobile CLI template into TapPay's existing bare React Native app. [Scaffold command, retained template files and scope](docs/solana-mobile-template/PROVENANCE.md). It is not an unchanged Expo template. Organizer confirmation of this adaptation's compliance with the mandatory scaffold rule remains a submission task. SKR, Genesis Token and direct Seed Vault integrations are not claimed.
+The native shell adapts an official Solana Mobile CLI template into TapPay's existing bare React Native app. [Scaffold command, retained template files and scope](docs/solana-mobile-template/PROVENANCE.md). It is not an unchanged Expo template. SKR, Genesis Token and direct Seed Vault integrations are not claimed.
 
 ## Deployed contracts & on-chain proof
 
@@ -129,21 +142,21 @@ flowchart TD
 
 Funds move directly between wallets. The program records settlement without holding an escrow balance. A reference alone is never treated as proof of payment: verification checks the successful transfer, recipient and exact credited amount.
 
-## What was built during the hackathon
+## What was built during the Solana port
 
-TapPay began as an earlier payment app. **The submission is the separate Solana Seeker port and CoinGecko payment-pricing integration built during December 2026**, not a claim that the original brand, website or payment idea began here.
+TapPay began as an earlier multi-chain payment app. **This repository now carries the Solana Seeker port and CoinGecko payment-pricing integration**, while keeping the TapPay tap-to-pay product and both commit histories.
 
-The imported baseline is [`b743789`](https://github.com/anuraggdubey/TapPay-Seeker/commit/b743789). From 11 December onward, the repository records the Solana work: replacement of the previous chain stack, MWA authorization/signing, the Anchor payment program and devnet deployment, server-side CoinGecko pricing and freshness checks, Solana ownership proofs, encrypted history/recovery, protected local wallets, Android identity association and the native QR scanner.
+The imported Solana baseline is [`b743789`](https://github.com/anuraggdubey/TapPay-Seeker/commit/b743789). From 11 December onward, the Solana work records replacement of the previous chain stack, MWA authorization/signing, the Anchor payment program and devnet deployment, server-side CoinGecko pricing and freshness checks, Solana ownership proofs, encrypted history/recovery, protected local wallets, Android identity association and the native QR scanner.
 
-The original app's visual/transport foundation predates this port. See the [dated commit history](https://github.com/anuraggdubey/TapPay-Seeker/commits/main/) for the development timeline, and the [retained scaffold provenance](docs/solana-mobile-template/PROVENANCE.md) for the template adaptation.
+The original app's visual/transport foundation predates this port. See the [Tap-Pay commit history](https://github.com/anuraggdubey/Tap-Pay/commits/main/) for the combined timeline, and the [retained scaffold provenance](docs/solana-mobile-template/PROVENANCE.md) for the template adaptation.
 
 ## Run locally
 
 Requires **Node 24+, npm, JDK 17, Android SDK 36 and NDK 27.1.12297006**. Rust is needed only for the optional standalone gateway or on-chain tools.
 
 ```sh
-git clone https://github.com/anuraggdubey/TapPay-Seeker.git
-cd TapPay-Seeker
+git clone https://github.com/anuraggdubey/Tap-Pay.git
+cd Tap-Pay
 npm ci
 cp .env.example .env
 # Set the public client values described below, then:
@@ -159,7 +172,7 @@ On Windows PowerShell, use `Copy-Item .env.example .env`.
 | `SOLANA_CLUSTER` | `devnet`; this APK rejects other clusters |
 | `SOLANA_RPC_URL` | Devnet RPC, e.g. `https://api.devnet.solana.com` |
 | `PRICE_PROXY_URL` | HTTPS gateway, e.g. `https://<project-ref>.supabase.co/functions/v1/market-gateway` |
-| `TAPPAY_APP_URL` | `https://tappay-seeker.vercel.app`; preserve this domain for release passkeys |
+| `TAPPAY_APP_URL` | `https://tappay-seeker.vercel.app`; preserve this domain for the current release passkeys |
 | `TAPPAY_SUPABASE_URL` | Your project's Supabase URL |
 | `TAPPAY_SUPABASE_ANON_KEY` | Public legacy anon JWT accepted by the hosted functions |
 
@@ -176,7 +189,7 @@ npm run web:dev
 npm run web:build
 ```
 
-The website's Supabase/Turnstile values are for optional waitlist functionality; the static APK download does not require sign-in. Production builds fetch the pinned signed GitHub release and verify its checksum before copying it to `/download/TapPay.apk`. APK binaries stay out of Git. To update the download, publish the new signed release, then update [release.json](web/public/download/release.json).
+The live site is [https://tapxpay.vercel.app](https://tapxpay.vercel.app). The website's Supabase/Turnstile values are for optional waitlist functionality; the static APK download does not require sign-in. Production builds fetch the pinned signed GitHub release and verify its checksum before copying it to `/download/TapPay.apk`. APK binaries stay out of Git. To update the download, publish the new signed release, then update [release.json](web/public/download/release.json).
 
 ## Verification & release status
 
@@ -194,7 +207,7 @@ For program builds/tests, see the `program:*` scripts in [package.json](package.
 
 Recorded native devnet checks include MWA-signed SOL payment, INR request generation, receipt persistence and same-wallet history recovery. The 1.0.3 scanner has focused native JVM tests. The maintainer confirmed device testing complete on 13 December 2026. Keep recovery phrases: a visible system passkey is not proof that its matching encrypted wallet backup was uploaded. Device-only backups do not survive uninstall.
 
-This is a devnet submission build. Mainnet checkout, independent security review and dApp Store publication remain future release work. See the [payment program and verification details](docs/ANCHOR_PROGRAM.md) and [RPC/privacy boundaries](docs/RPC_AND_PRIVACY.md).
+This is a Solana devnet build of a multi-chain tap-to-pay app. Mainnet checkout, independent security review and dApp Store publication remain future release work. See the [payment program and verification details](docs/ANCHOR_PROGRAM.md) and [RPC/privacy boundaries](docs/RPC_AND_PRIVACY.md).
 
 <details>
 <summary>Build a signed Android release</summary>
@@ -216,7 +229,7 @@ Unsigned output is not installable until signed. Windows maintainers with the ex
 
 | Path | Purpose |
 | --- | --- |
-| `src/`, `android/`, `ios/` | React Native app and native platform projects; this submission targets Android |
+| `src/`, `android/`, `ios/` | React Native app and native platform projects; this build targets Android |
 | `onchain/` | Anchor program, canonical IDL and deployment records |
 | `supabase/` | Hosted gateway, wallet-signed identity, encrypted recovery, migrations and tests |
 | `backend/` | Optional Rust/Axum market gateway |
@@ -226,7 +239,7 @@ Unsigned output is not installable until signed. Windows maintainers with the ex
 
 Built by [Anurag Dubey](https://github.com/anuraggdubey) · [On X](https://x.com/anuraggdubeyy)
 
-Submitted to [Long Tail: Seeker Mobile Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data). Market data provided by [CoinGecko](https://www.coingecko.com/en/api), with on-chain token data from [GeckoTerminal](https://www.geckoterminal.com/). Upstream template notices are retained in [docs/solana-mobile-template](docs/solana-mobile-template/).
+Market data provided by [CoinGecko](https://www.coingecko.com/en/api), with on-chain token data from [GeckoTerminal](https://www.geckoterminal.com/). Upstream template notices are retained in [docs/solana-mobile-template](docs/solana-mobile-template/).
 
 ## License
 
